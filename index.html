@@ -8097,7 +8097,7 @@ function previewAndPrintTags() {
 // ===== หน้าต่างสแกน TAG QR CODE (เปิดกล้องสด -> เจอ QR กรอกให้อัตโนมัติ & ปิดกล้อง) =====
     let activeQrScanner = null;
 
-    function openQRTagScanner(cardId) {
+function openQRTagScanner(cardId) {
       const existing = document.getElementById('qrScannerOverlay');
       if (existing) existing.remove();
 
@@ -8111,13 +8111,23 @@ function previewAndPrintTags() {
             <button type="button" class="btn btn-sm" style="padding:2px 8px;" onclick="closeQRTagScanner()">✕</button>
           </div>
 
-          <!-- จอกล้องสด (เจอ QR ปุ๊บวิ่งเข้าข้อมูล + ปิดกล้องอัตโนมัติ) -->
+          <!-- จอกล้องสด -->
           <div id="qrLiveReader" style="width:100%;border-radius:14px;overflow:hidden;background:#000;min-height:240px;"></div>
+
+          <!-- แถบเลื่อนซูม (แสดงเมื่อกล้องรองรับการซูม) -->
+          <div id="qrZoomWrap" style="display:none;align-items:center;gap:8px;margin-top:10px;padding:6px 10px;background:#f1f5f9;border-radius:12px;">
+            <span style="font-size:11px;font-weight:700;color:#475569;white-space:nowrap;">ซูม</span>
+            <input type="range" id="qrZoomSlider" min="1" max="3" step="0.1" value="1"
+                   style="flex:1;accent-color:#2563eb;cursor:pointer;"
+                   oninput="applyQRZoom(this.value)">
+            <span id="qrZoomVal" style="font-size:11px;font-weight:700;color:#2563eb;min-width:28px;">1.0x</span>
+          </div>
+
           <div id="qrScanStatus" style="font-size:12px;color:var(--blue);font-weight:600;margin:8px 0;">
             กำลังเปิดกล้อง... ส่องไปที่ QR Code บน TAG ได้เลยครับ
           </div>
 
-          <!-- พื้นที่สำรอง (แสดงอัตโนมัติกรณี Apps Script บล็อกกล้องสด) -->
+          <!-- พื้นที่สำรองกรณีเปิดกล้องสดไม่ได้ -->
           <div id="qrFallbackWrap" style="display:none;margin-top:8px;">
             <input type="file" id="qrFileInput" accept="image/*" capture="environment" style="display:none;"
                    onchange="scanQRFromFile(this, '${cardId}')">
@@ -8127,7 +8137,6 @@ function previewAndPrintTags() {
             </button>
           </div>
 
-          <!-- ช่องซ่อนสำหรับอ่านไฟล์สำรอง -->
           <div id="qrHiddenReader" style="position:absolute;left:-9999px;width:300px;height:300px;overflow:hidden;"></div>
 
           <button type="button" class="btn btn-sm" style="width:100%;margin-top:6px;" onclick="closeQRTagScanner()">ยกเลิก</button>
@@ -8140,16 +8149,23 @@ function previewAndPrintTags() {
         return;
       }
 
-      // พยายามเปิดกล้องสดทันที
       activeQrScanner = new Html5Qrcode('qrLiveReader');
       let handled = false;
       activeQrScanner.start(
         { facingMode: 'environment' },
-        { fps: 12, qrbox: { width: 220, height: 220 } },
+        {
+          fps: 12,
+          qrbox: { width: 220, height: 220 },
+          videoConstraints: {
+            facingMode: 'environment',
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+            focusMode: 'continuous'
+          }
+        },
         (decodedText) => {
           if (handled) return;
           handled = true;
-          // สั่นเบา ๆ แจ้งเตือนบนมือถือว่าสแกนติดแล้ว
           if (navigator.vibrate) navigator.vibrate(80);
           applyScannedTagToCard(cardId, decodedText);
           closeQRTagScanner();
@@ -8157,21 +8173,60 @@ function previewAndPrintTags() {
         () => {}
       ).then(() => {
         const st = document.getElementById('qrScanStatus');
-        if (st) st.textContent = 'ส่องกล้องไปที่ QR Code บน TAG (อ่านอัตโนมัติ)';
+        if (st) st.textContent = 'ถอยกล้องออกมาเล็กน้อยแล้วเลื่อนซูมเพื่อให้โฟกัสชัดครับ';
+
+        // เปิดแถบเลื่อนซูม + บังคับ Auto-Focus ถ้าระบบกล้องรองรับ
+        try {
+          const video = document.querySelector('#qrLiveReader video');
+          const track = video && video.srcObject ? video.srcObject.getVideoTracks()[0] : null;
+          if (track && track.getCapabilities) {
+            const caps = track.getCapabilities();
+            if (caps.focusMode && caps.focusMode.includes('continuous')) {
+              track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
+            }
+            if (caps.zoom) {
+              const wrap = document.getElementById('qrZoomWrap');
+              const slider = document.getElementById('qrZoomSlider');
+              const valEl = document.getElementById('qrZoomVal');
+              if (wrap && slider) {
+                slider.min = caps.zoom.min || 1;
+                slider.max = Math.min(caps.zoom.max || 3, 4);
+                slider.step = caps.zoom.step || 0.1;
+                slider.value = Math.min(1.5, slider.max); // ซูมเริ่มต้นเบา ๆ 1.5x ให้ส่องง่ายขึ้น
+                if (valEl) valEl.textContent = Number(slider.value).toFixed(1) + 'x';
+                wrap.style.display = 'flex';
+                applyQRZoom(slider.value);
+              }
+            }
+          }
+        } catch (e) {}
       }).catch(() => {
-        // กรณีรันใน iframe ของ Google Apps Script แล้วโดนบล็อกกล้องสด -> สลับโชว์ปุ่มถ่ายรูปสำรองให้อัตโนมัติ
         const liveBox = document.getElementById('qrLiveReader');
         if (liveBox) liveBox.style.display = 'none';
         const fb = document.getElementById('qrFallbackWrap');
         if (fb) fb.style.display = 'block';
         const st = document.getElementById('qrScanStatus');
         if (st) {
-          st.innerHTML = '<span style="color:var(--amber);">เบราว์เซอร์/Apps Script บล็อกกล้องสดในหน้านี้ กรุณากดถ่ายรูปแทน หรือเปิดเว็บผ่าน GitHub Pages/Netlify เพื่อใช้กล้องสดครับ</span>';
+          st.innerHTML = '<span style="color:var(--amber);">ไม่สามารถเปิดกล้องสดได้ กรุณากดถ่ายรูปแทนครับ</span>';
         }
         activeQrScanner = null;
       });
     }
 
+    // ฟังก์ชันปรับระดับซูมของกล้อง
+    function applyQRZoom(val) {
+      const num = Number(val);
+      const valEl = document.getElementById('qrZoomVal');
+      if (valEl) valEl.textContent = num.toFixed(1) + 'x';
+      try {
+        const video = document.querySelector('#qrLiveReader video');
+        const track = video && video.srcObject ? video.srcObject.getVideoTracks()[0] : null;
+        if (track && track.applyConstraints) {
+          track.applyConstraints({ advanced: [{ zoom: num }] }).catch(() => {});
+        }
+      } catch (e) {}
+    }
+    
     function closeQRTagScanner() {
       if (activeQrScanner) {
         try {
