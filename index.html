@@ -2043,6 +2043,8 @@ if (cur === 'BOM') {
           asmMainHtml = renderAssemblyReportsView();
         } else if (curSub === 'packing') {
           asmMainHtml = renderPackingReportsView();
+        } else if (curSub === 'ready') {
+          asmMainHtml = renderReadyToShipView();
         }
 
         const amCount = (state.workOrders || []).filter(w => w.WOType === 'AMRQ').length;
@@ -8641,6 +8643,241 @@ function applyScannedTagToCard(cardId, rawText) {
           fullPacks,
           remainderQty,
           totalPacks
+        }),
+        Operator: fd.get('Operator'),
+        Note: fd.get('Note') || ''
+      };
+
+      closeModal();
+      showLoader(true);
+      google.script.run
+        .withSuccessHandler(() => refreshData())
+        .withFailureHandler(err => { showLoader(false); alert('บันทึกไม่สำเร็จ: ' + err.message); })
+        .saveProdReport(payload);
+    }
+    // ===== หน้ารายการแจ้งสินค้าพร้อมส่ง (Stage = 'READY') =====
+    function renderReadyToShipView() {
+      const list = [...(state.prodReports || [])]
+        .filter(r => r.Stage === 'READY')
+        .reverse();
+
+      const sumQty = list.reduce((s, r) => s + Number(r.GoodQty || 0), 0);
+      let sumPacks = 0;
+      list.forEach(r => {
+        try {
+          const p = JSON.parse(r.ParamsJSON || '{}');
+          sumPacks += Number(p.packs || 0);
+        } catch (e) {}
+      });
+
+      return `
+        <div class="pr-toolbar">
+          <div class="section-title" style="margin:0;font-size:17px;">
+            <i data-lucide="bell-ring" style="width:18px;"></i> แจ้งสินค้าพร้อมส่ง (${list.length})
+          </div>
+          <button class="btn btn-primary pr-btn-full" onclick="openReadyToShipModal()">
+            <i data-lucide="plus" style="width:16px;"></i> แจ้งสินค้าพร้อมส่ง
+          </button>
+        </div>
+
+        <div class="pr-kpi-strip" style="grid-template-columns:repeat(2,1fr);">
+          <div class="glass-card pr-kpi-card">
+            <div class="k-lbl">สินค้าพร้อมส่งรวม (ชิ้น)</div>
+            <div class="k-val" style="color:var(--green);">${sumQty.toLocaleString()}</div>
+          </div>
+          <div class="glass-card pr-kpi-card">
+            <div class="k-lbl">จำนวนลัง / ถุงพร้อมส่ง</div>
+            <div class="k-val" style="color:var(--blue);">${sumPacks.toLocaleString()}</div>
+          </div>
+        </div>
+
+        ${list.length === 0
+          ? `<div class="glass-card" style="text-align:center;padding:36px 16px;color:var(--muted);font-size:14px;">ยังไม่มีรายการแจ้งสินค้าพร้อมส่ง กดปุ่ม "+ แจ้งสินค้าพร้อมส่ง" ด้านบนได้เลยครับ</div>`
+          : `<div class="pr-grid">
+              ${list.map(r => {
+                let p = {};
+                try { p = JSON.parse(r.ParamsJSON || '{}'); } catch (e) {}
+                const packs = Number(p.packs || 0);
+                return `
+                  <div class="glass-card pr-card">
+                    <div class="pr-card-top">
+                      <div>
+                        <div class="pr-id">${r.ReportID}</div>
+                        <div class="pr-lot">${p.packLot || r.LotNo || '-'}</div>
+                      </div>
+                      <span class="badge done" style="font-size:12px;">พร้อมส่ง</span>
+                    </div>
+                    <div style="font-size:15px;font-weight:700;color:var(--text);">
+                      ${fmtCode(r.TargetCode)} · ${r.TargetName || '-'}
+                    </div>
+                    <div class="pr-stats" style="grid-template-columns:repeat(2,1fr);">
+                      <div class="pr-stat-box"><div class="pr-stat-label">จำนวนพร้อมส่ง (ชิ้น)</div><div class="pr-stat-val" style="color:var(--green);">${Number(r.GoodQty || 0).toLocaleString()}</div></div>
+                      <div class="pr-stat-box"><div class="pr-stat-label">จำนวนลัง / ถุง</div><div class="pr-stat-val" style="color:var(--blue);">${packs.toLocaleString()}</div></div>
+                    </div>
+                    <div class="pr-meta">
+                      <span>วันที่แจ้ง: <b>${r.ProdDate || '-'}</b></span>
+                      <span>อ้างอิงบรรจุ: <b>${r.PLNo || '-'}</b></span>
+                      <span>ผู้แจ้ง: <b>${r.Operator || '-'}</b></span>
+                    </div>
+                    ${r.Note ? `<div style="font-size:12px;color:var(--muted);background:rgba(0,0,0,0.03);padding:6px 10px;border-radius:10px;">หมายเหตุ: ${r.Note}</div>` : ''}
+                  </div>`;
+              }).join('')}
+            </div>`
+        }`;
+    }
+
+    // ===== หน้าต่างแจ้งสินค้าพร้อมส่ง (ดึงยอดจากรายงานบรรจุ + ตัดยอดอัตโนมัติ) =====
+    function openReadyToShipModal() {
+      const today = new Date().toISOString().slice(0, 10);
+
+      // รวมยอดที่แจ้งพร้อมส่งไปแล้ว แยกตาม ReportID ของงานบรรจุ
+      const readyByPackId = {};
+      (state.prodReports || [])
+        .filter(r => r.Stage === 'READY')
+        .forEach(rd => {
+          const refId = String(rd.PLNo || '').trim();
+          if (refId) readyByPackId[refId] = (readyByPackId[refId] || 0) + Number(rd.GoodQty || 0);
+        });
+
+      // ดึงเฉพาะรายการบรรจุ (Stage = 'PACK') ที่ยังมียอดคงเหลือ > 0
+      const packList = [...(state.prodReports || [])]
+        .filter(r => r.Stage === 'PACK')
+        .reverse()
+        .map(r => {
+          const totalQty = Number(r.GoodQty || 0);
+          const sentQty = readyByPackId[String(r.ReportID || '').trim()] || 0;
+          const remainQty = Math.max(0, totalQty - sentQty);
+          let p = {};
+          try { p = JSON.parse(r.ParamsJSON || '{}'); } catch (e) {}
+          return { ...r, totalQty, sentQty, remainQty, packSize: Number(p.packSize || 0), totalPacks: Number(p.totalPacks || 0) };
+        })
+        .filter(r => r.remainQty > 0);
+
+      const packOpts = packList.map(r => {
+        const code = fmtCode(r.TargetCode);
+        const qtyLabel = r.sentQty > 0
+          ? `คงเหลือ: ${r.remainQty.toLocaleString()} / ${r.totalQty.toLocaleString()} ชิ้น`
+          : `${r.totalQty.toLocaleString()} ชิ้น · ${r.totalPacks.toLocaleString()} ลัง/ถุง`;
+        const label = `${r.LotNo || r.ReportID} · ${code} ${r.TargetName || ''} (${qtyLabel})`;
+        return `<option value="${r.ReportID}" data-code="${code}" data-name="${String(r.TargetName || '').replace(/"/g, '"')}" data-lot="${r.LotNo || ''}" data-qty="${r.remainQty}" data-total="${r.totalQty}" data-packsize="${r.packSize}" data-packs="${r.totalPacks}">${label}</option>`;
+      }).join('');
+
+      openModal(`
+        <h3 style="margin-top:0;font-size:18px;">แจ้งสินค้าพร้อมส่ง</h3>
+        <div class="item-sub" style="margin-bottom:12px;">ดึงยอดคงเหลือจากรายการที่บรรจุเรียบร้อยแล้ว (ตัดยอดอัตโนมัติ)</div>
+        <form onsubmit="submitReadyToShip(event)">
+          <div class="pr-form-sec">
+            <div class="pr-form-sec-title">1. เลือกรายการบรรจุที่พร้อมส่ง</div>
+
+            <div class="field">
+              <label>วันที่แจ้งพร้อมส่ง</label>
+              <input type="date" name="ProdDate" value="${today}" required>
+            </div>
+
+            <div class="field">
+              <label>LOT การบรรจุ (PK...)</label>
+              <select name="PackReportID" id="readyPackSelect" required onchange="onReadyPackChange(this)">
+                <option value="">-- เลือก LOT ที่บรรจุแล้ว --</option>
+                ${packOpts || '<option value="" disabled>ไม่มี LOT บรรจุที่รอแจ้งส่ง</option>'}
+              </select>
+            </div>
+
+            <div class="pr-form-grid">
+              <div class="field">
+                <label>จำนวนพร้อมส่ง (ชิ้น)</label>
+                <input type="number" name="ReadyQty" id="readyQtyInput" min="1" required placeholder="0" oninput="onReadyQtyInput()">
+              </div>
+              <div class="field">
+                <label>จำนวนลัง / ถุง</label>
+                <input type="number" name="ReadyPacks" id="readyPacksInput" min="0" value="0">
+              </div>
+            </div>
+          </div>
+
+          <div class="pr-form-sec">
+            <div class="pr-form-sec-title">2. ผู้แจ้ง & หมายเหตุถึงฝ่ายจัดส่ง</div>
+            <div class="field">
+              <label>ชื่อผู้แจ้งพร้อมส่ง</label>
+              <input name="Operator" required placeholder="ระบุชื่อพนักงาน">
+            </div>
+            <div class="field">
+              <label>หมายเหตุ (เช่น จุดวางสินค้า / พาเลทที่)</label>
+              <textarea name="Note" rows="2" placeholder="ระบุสถานที่วางหรือข้อมูลเพิ่มเติมสำหรับจัดส่ง"></textarea>
+            </div>
+          </div>
+
+          <button type="submit" class="btn btn-primary pr-btn-full" style="width:100%;font-size:15px;padding:12px;">
+            <i data-lucide="send" style="width:16px;"></i> ยืนยันแจ้งสินค้าพร้อมส่ง
+          </button>
+        </form>`);
+    }
+
+    function onReadyPackChange(sel) {
+      const opt = sel.options[sel.selectedIndex];
+      const qtyEl = document.getElementById('readyQtyInput');
+      const packsEl = document.getElementById('readyPacksInput');
+      if (!opt || !opt.value) {
+        if (qtyEl) { qtyEl.value = ''; qtyEl.removeAttribute('max'); }
+        if (packsEl) packsEl.value = 0;
+        return;
+      }
+
+      const remainQty = Number(opt.dataset.qty || 0);
+      const packSize = Number(opt.dataset.packsize || 0);
+      const calcPacks = packSize > 0 ? Math.ceil(remainQty / packSize) : Number(opt.dataset.packs || 0);
+
+      if (qtyEl) {
+        qtyEl.value = remainQty;
+        qtyEl.max = remainQty;
+      }
+      if (packsEl) packsEl.value = calcPacks;
+    }
+
+    function onReadyQtyInput() {
+      const sel = document.getElementById('readyPackSelect');
+      const opt = sel && sel.options[sel.selectedIndex];
+      const packsEl = document.getElementById('readyPacksInput');
+      const qty = Number(document.getElementById('readyQtyInput')?.value || 0);
+      if (!opt || !opt.value || !packsEl) return;
+
+      const packSize = Number(opt.dataset.packsize || 0);
+      if (packSize > 0 && qty > 0) {
+        packsEl.value = Math.ceil(qty / packSize);
+      }
+    }
+
+    function submitReadyToShip(e) {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const sel = document.getElementById('readyPackSelect');
+      const opt = sel && sel.options[sel.selectedIndex];
+      if (!opt || !opt.value) { alert('กรุณาเลือก LOT การบรรจุครับ'); return; }
+
+      const qty = Number(fd.get('ReadyQty') || 0);
+      const packs = Number(fd.get('ReadyPacks') || 0);
+      const remainMax = Number(opt.dataset.qty || 0);
+
+      if (qty <= 0) { alert('กรุณาระบุจำนวนสินค้าพร้อมส่งให้ถูกต้องครับ'); return; }
+      if (qty > remainMax) {
+        alert(`จำนวนที่กรอก (${qty.toLocaleString()}) เกินยอดคงเหลือของ LOT บรรจุนี้ (${remainMax.toLocaleString()} ชิ้น) ครับ`);
+        return;
+      }
+
+      const payload = {
+        ProdDate: fd.get('ProdDate'),
+        PLNo: opt.value,
+        Stage: 'READY',
+        Shift: 'D',
+        LotNo: opt.dataset.lot || '',
+        TargetCode: fmtCode(opt.dataset.code || ''),
+        TargetName: opt.dataset.name || '',
+        OrderQty: Number(opt.dataset.total || qty),
+        GoodQty: qty,
+        DefectQty: 0,
+        WarehouseQty: qty,
+        ParamsJSON: JSON.stringify({
+          packLot: opt.dataset.lot || '',
+          packs
         }),
         Operator: fd.get('Operator'),
         Note: fd.get('Note') || ''
