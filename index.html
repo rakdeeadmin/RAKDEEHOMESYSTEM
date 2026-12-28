@@ -8447,22 +8447,44 @@ function applyScannedTagToCard(cardId, rawText) {
         }`;
     }
 
-    // ===== หน้าต่างบันทึกรายงานการบรรจุ =====
+// ===== หน้าต่างบันทึกรายงานการบรรจุ (ตัดยอดที่บรรจุไปแล้วอัตโนมัติ) =====
     function openPackingReportModal() {
       const today = new Date().toISOString().slice(0, 10);
       const nextLot = generateNextPackLot(today);
 
-      // ดึงรายการสินค้าสำเร็จรูปที่ประกอบแล้ว (Stage = 'FG')
-      const fgList = [...(state.prodReports || [])].filter(r => r.Stage === 'FG').reverse();
+      // รวมยอดที่เคยบรรจุไปแล้ว แยกตาม ReportID ของงานประกอบ (PLNo)
+      const packedByAsmId = {};
+      (state.prodReports || [])
+        .filter(r => r.Stage === 'PACK')
+        .forEach(p => {
+          const refId = String(p.PLNo || '').trim();
+          if (refId) packedByAsmId[refId] = (packedByAsmId[refId] || 0) + Number(p.GoodQty || 0);
+        });
+
+      // ดึงเฉพาะสินค้าสำเร็จรูปที่ประกอบแล้ว (Stage = 'FG') และ "ยังมียอดคงเหลือ > 0"
+      const fgList = [...(state.prodReports || [])]
+        .filter(r => r.Stage === 'FG')
+        .reverse()
+        .map(r => {
+          const okQty = Number(r.GoodQty || 0);
+          const packedQty = packedByAsmId[String(r.ReportID || '').trim()] || 0;
+          const remainQty = Math.max(0, okQty - packedQty);
+          return { ...r, okQty, packedQty, remainQty };
+        })
+        .filter(r => r.remainQty > 0);
+
       const fgOpts = fgList.map(r => {
         const code = fmtCode(r.TargetCode);
-        const label = `${r.LotNo || r.ReportID} · ${code} ${r.TargetName || ''} (OK: ${Number(r.GoodQty || 0).toLocaleString()} ชิ้น)`;
-        return `<option value="${r.ReportID}" data-code="${code}" data-name="${String(r.TargetName || '').replace(/"/g, '"')}" data-lot="${r.LotNo || ''}" data-qty="${Number(r.GoodQty || 0)}">${label}</option>`;
+        const qtyLabel = r.packedQty > 0
+          ? `คงเหลือ: ${r.remainQty.toLocaleString()} / ${r.okQty.toLocaleString()} ชิ้น`
+          : `OK: ${r.okQty.toLocaleString()} ชิ้น`;
+        const label = `${r.LotNo || r.ReportID} · ${code} ${r.TargetName || ''} (${qtyLabel})`;
+        return `<option value="${r.ReportID}" data-code="${code}" data-name="${String(r.TargetName || '').replace(/"/g, '"')}" data-lot="${r.LotNo || ''}" data-qty="${r.remainQty}" data-ok="${r.okQty}" data-packed="${r.packedQty}">${label}</option>`;
       }).join('');
 
       openModal(`
         <h3 style="margin-top:0;font-size:18px;">บันทึกรายงานการบรรจุ</h3>
-        <div class="item-sub" style="margin-bottom:12px;">ดึงยอดจากสินค้าสำเร็จรูปที่ประกอบแล้ว พร้อมคำนวณจำนวนลัง/ถุงอัตโนมัติ</div>
+        <div class="item-sub" style="margin-bottom:12px;">ดึงยอดคงเหลือจากสินค้าสำเร็จรูปที่ประกอบแล้ว (ตัดยอดบรรจุแล้วอัตโนมัติ)</div>
         <form onsubmit="submitPackingReport(event)">
           <div class="pr-form-sec">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
@@ -8482,7 +8504,7 @@ function applyScannedTagToCard(cardId, rawText) {
               <label>เลือกสินค้าสำเร็จรูปที่ประกอบแล้ว (LOT การประกอบ)</label>
               <select name="AsmReportID" id="packAsmSelect" required onchange="onPackAsmChange(this)">
                 <option value="">-- เลือกสินค้าที่ประกอบแล้ว --</option>
-                ${fgOpts || '<option value="" disabled>ยังไม่มีรายงานการประกอบ</option>'}
+                ${fgOpts || '<option value="" disabled>ไม่มี LOT ค้างบรรจุ</option>'}
               </select>
             </div>
 
@@ -8526,18 +8548,21 @@ function applyScannedTagToCard(cardId, rawText) {
       const qtyInput = document.getElementById('packTotalQtyInput');
       const sizeInput = document.getElementById('packSizeInput');
       if (!opt || !opt.value) {
-        if (qtyInput) qtyInput.value = '';
+        if (qtyInput) { qtyInput.value = ''; qtyInput.removeAttribute('max'); }
         if (sizeInput) sizeInput.value = '';
         recalcPackingBox();
         return;
       }
 
       const code = fmtCode(opt.dataset.code || '');
-      const qty = Number(opt.dataset.qty || 0);
+      const remainQty = Number(opt.dataset.qty || 0);
       const prod = (state.products || []).find(p => fmtCode(p.ProductCode) === code);
       const packQty = prod && Number(prod.PackQty || 0) > 0 ? Number(prod.PackQty) : '';
 
-      if (qtyInput) qtyInput.value = qty || '';
+      if (qtyInput) {
+        qtyInput.value = remainQty || '';
+        qtyInput.max = remainQty;
+      }
       if (sizeInput) sizeInput.value = packQty;
       recalcPackingBox();
     }
@@ -8586,7 +8611,13 @@ function applyScannedTagToCard(cardId, rawText) {
 
       const qty = Number(fd.get('PackTotalQty') || 0);
       const packSize = Number(fd.get('PackSize') || 0);
+      const remainMax = Number(opt.dataset.qty || 0);
+
       if (qty <= 0 || packSize <= 0) { alert('กรุณาระบุจำนวนและขนาดบรรจุให้ถูกต้องครับ'); return; }
+      if (qty > remainMax) {
+        alert(`จำนวนที่กรอก (${qty.toLocaleString()}) เกินยอดคงเหลือของ LOT นี้ (${remainMax.toLocaleString()} ชิ้น) ครับ`);
+        return;
+      }
 
       const fullPacks = Math.floor(qty / packSize);
       const remainderQty = qty % packSize;
@@ -8600,7 +8631,7 @@ function applyScannedTagToCard(cardId, rawText) {
         LotNo: fd.get('LotNo'),
         TargetCode: fmtCode(opt.dataset.code || ''),
         TargetName: opt.dataset.name || '',
-        OrderQty: Number(opt.dataset.qty || qty),
+        OrderQty: Number(opt.dataset.ok || qty),
         GoodQty: qty,
         DefectQty: 0,
         WarehouseQty: qty,
