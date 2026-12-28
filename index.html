@@ -8037,13 +8037,25 @@ function previewAndPrintTags() {
       badge.textContent = `LOT: ${lot}`;
       hidden.value = lot;
     }
-
-    // ===== การ์ดรายการชิ้นส่วน (สแกน TAG QR CODE เพื่อกรอกอัตโนมัติ) =====
+// ===== การ์ดรายการชิ้นส่วน (สแกน TAG QR CODE หรือคีย์ LOT เองเพื่อดึงข้อมูลอัตโนมัติ) =====
     function addAsmPartScanCard(preset = {}) {
       const box = document.getElementById('asmPartScanList');
       if (!box) return;
       const idx = box.querySelectorAll('.asm-scan-card').length + 1;
       const cardId = `asc_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+      const hasData = !!(preset.code || preset.lot);
+
+      // สร้าง datalist รวม LOT ฝั่งผลิต (PART) ไว้ช่วยแนะนำตอนพิมพ์ (สร้างครั้งเดียว)
+      let dl = document.getElementById('asmPartLotDataList');
+      if (!dl) {
+        dl = document.createElement('datalist');
+        dl.id = 'asmPartLotDataList';
+        document.body.appendChild(dl);
+      }
+      dl.innerHTML = (state.prodReports || [])
+        .filter(r => (!r.Stage || r.Stage === 'PART') && r.LotNo)
+        .map(r => `<option value="${r.LotNo}">${r.TargetCode || ''} · ${r.TargetName || ''}</option>`)
+        .join('');
 
       const div = document.createElement('div');
       div.className = 'asm-scan-card';
@@ -8053,17 +8065,24 @@ function previewAndPrintTags() {
         <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:8px;">
           <div style="flex:1;min-width:0;">
             <div style="font-size:14px;font-weight:700;color:#0f172a;">
-              <span class="asc-no">${idx}</span>. <span class="asc-code-disp">${preset.code || 'รอสแกนรหัสชิ้นส่วน'}</span>
+              <span class="asc-no">${idx}</span>. <span class="asc-code-disp">${preset.code || 'รอสแกนหรือคีย์ LOT'}</span>
             </div>
             <div class="asc-sub-disp" style="font-size:12px;color:var(--muted);margin-top:2px;">
               ${preset.name ? `${preset.name}${preset.color ? ' + ' + preset.color : ''}` : 'ชื่อชิ้นส่วน + ColorCodeName'}
             </div>
-            <div class="asc-lot-disp" style="font-size:11px;color:var(--blue);font-weight:600;margin-top:2px;display:${preset.lot ? 'block' : 'none'};">
-              LOT: ${preset.lot || ''}
-            </div>
           </div>
           <button type="button" class="btn btn-sm" style="color:var(--red);padding:2px 8px;font-size:11px;"
                   onclick="this.closest('.asm-scan-card').remove();renumberAsmScanCards();">✕</button>
+        </div>
+
+        <!-- ช่องคีย์รหัส LOT เองได้ -->
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">
+          <span style="font-size:12.5px;font-weight:600;white-space:nowrap;min-width:44px;">LOT</span>
+          <input type="text" class="asc-lot-input" list="asmPartLotDataList"
+                 value="${preset.lot || ''}" placeholder="คีย์รหัส LOT หรือกดสแกน"
+                 oninput="onAsmLotManualInput('${cardId}', this.value)"
+                 onchange="onAsmLotManualInput('${cardId}', this.value)"
+                 style="flex:1;padding:7px 10px;font-size:13px;font-weight:600;color:var(--blue);border-radius:10px;border:1px solid rgba(37,99,235,0.28);background:#f8fafc;">
         </div>
 
         <!-- ค่าที่เก็บไว้ส่งบันทึก -->
@@ -8072,20 +8091,65 @@ function previewAndPrintTags() {
         <input type="hidden" class="asc-color" value="${preset.color || ''}">
         <input type="hidden" class="asc-lot" value="${preset.lot || ''}">
 
-        <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;">
-          <span style="font-size:12.5px;font-weight:600;white-space:nowrap;">จำนวน</span>
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:${hasData ? '0' : '10px'};" class="asc-qty-wrap">
+          <span style="font-size:12.5px;font-weight:600;white-space:nowrap;min-width:44px;">จำนวน</span>
           <input type="number" class="asc-qty" value="${preset.qty || ''}" min="0" placeholder="_____"
                  style="flex:1;padding:7px 10px;text-align:center;font-size:14px;font-weight:700;border-radius:10px;border:1px solid rgba(0,0,0,0.14);">
           <span style="font-size:12.5px;font-weight:600;white-space:nowrap;">ชิ้น</span>
         </div>
 
-        <button type="button" class="btn"
-                style="width:100%;padding:9px;font-size:13px;color:var(--blue);border-color:rgba(37,99,235,0.25);background:rgba(37,99,235,0.05);"
+        <button type="button" class="btn asc-scan-btn"
+                style="display:${hasData ? 'none' : 'inline-flex'};width:100%;padding:9px;font-size:13px;color:var(--blue);border-color:rgba(37,99,235,0.25);background:rgba(37,99,235,0.05);"
                 onclick="openQRTagScanner('${cardId}')">
           <i data-lucide="qr-code" style="width:16px;"></i> สแกนเพื่อกรอก
         </button>`;
       box.appendChild(div);
       if (typeof lucide !== 'undefined') lucide.createIcons();
+    }
+
+    // คีย์รหัส LOT เอง -> ถ้ารหัสตรงกับในระบบ ให้ดึงรหัสชิ้นส่วน/ชื่อ/สี ขึ้นอัตโนมัติ & ซ่อนปุ่มสแกน
+    function onAsmLotManualInput(cardId, rawLot) {
+      const card = document.getElementById(cardId);
+      if (!card) return;
+      const lotKey = String(rawLot || '').trim().toUpperCase();
+      card.querySelector('.asc-lot').value = String(rawLot || '').trim();
+
+      const scanBtn = card.querySelector('.asc-scan-btn');
+      const qtyWrap = card.querySelector('.asc-qty-wrap');
+
+      // ค้นหาใบรายงานผลิตที่ LotNo ตรงกัน
+      const rep = lotKey
+        ? (state.prodReports || []).find(r => String(r.LotNo || '').trim().toUpperCase() === lotKey)
+        : null;
+
+      if (rep) {
+        const partObj = (state.parts || []).find(p => String(p.PartCode) === String(rep.TargetCode));
+        const colorName = partObj ? (partObj.ColorCode || partObj.ColorName || '') : '';
+        const code = fmtCode(rep.TargetCode || '');
+        const name = rep.TargetName || (partObj ? partObj.PartName : '') || '';
+
+        card.querySelector('.asc-code').value = code;
+        card.querySelector('.asc-name').value = name;
+        card.querySelector('.asc-color').value = colorName;
+
+        card.querySelector('.asc-code-disp').textContent = code || '-';
+        card.querySelector('.asc-sub-disp').textContent = [name, colorName].filter(Boolean).join(' + ') || '-';
+
+        // เจอข้อมูลแล้ว -> ซ่อนปุ่มสแกน
+        if (scanBtn) scanBtn.style.display = 'none';
+        if (qtyWrap) qtyWrap.style.marginBottom = '0';
+      } else {
+        // ยังไม่เจอ LOT ที่ถูกต้อง -> ล้างค่าและแสดงปุ่มสแกนไว้เหมือนเดิม
+        card.querySelector('.asc-code').value = '';
+        card.querySelector('.asc-name').value = '';
+        card.querySelector('.asc-color').value = '';
+
+        card.querySelector('.asc-code-disp').textContent = lotKey ? 'ไม่พบ LOT นี้ในระบบ' : 'รอสแกนหรือคีย์ LOT';
+        card.querySelector('.asc-sub-disp').textContent = 'ชื่อชิ้นส่วน + ColorCodeName';
+
+        if (scanBtn) scanBtn.style.display = 'inline-flex';
+        if (qtyWrap) qtyWrap.style.marginBottom = '10px';
+      }
     }
 
     function renumberAsmScanCards() {
@@ -8242,29 +8306,34 @@ function openQRTagScanner(cardId) {
       if (overlay) overlay.remove();
     }
 
-    function applyScannedTagToCard(cardId, rawText) {
+function applyScannedTagToCard(cardId, rawText) {
       const card = document.getElementById(cardId);
       if (!card) return;
       let data = null;
       try { data = JSON.parse(rawText); } catch (e) {}
 
-      if (data && data.code) {
-        card.querySelector('.asc-code').value = data.code || '';
+      const lotInput = card.querySelector('.asc-lot-input');
+      const scanBtn = card.querySelector('.asc-scan-btn');
+      const qtyWrap = card.querySelector('.asc-qty-wrap');
+
+      if (data && (data.code || data.lot)) {
+        const code = fmtCode(data.code || '');
+        card.querySelector('.asc-code').value = code;
         card.querySelector('.asc-name').value = data.name || '';
         card.querySelector('.asc-color').value = data.color || '';
         card.querySelector('.asc-lot').value = data.lot || '';
+        if (lotInput) lotInput.value = data.lot || '';
 
-        card.querySelector('.asc-code-disp').textContent = data.code;
+        card.querySelector('.asc-code-disp').textContent = code || '-';
         card.querySelector('.asc-sub-disp').textContent = [data.name, data.color].filter(Boolean).join(' + ') || '-';
-        const lotEl = card.querySelector('.asc-lot-disp');
-        lotEl.textContent = `LOT: ${data.lot || '-'}`;
-        lotEl.style.display = data.lot ? 'block' : 'none';
+
+        // สแกนติดแล้ว -> ซ่อนปุ่มสแกนทันที
+        if (scanBtn) scanBtn.style.display = 'none';
+        if (qtyWrap) qtyWrap.style.marginBottom = '0';
       } else {
-        // สำรองกรณี QR เป็นข้อความธรรมดา (ใส่เป็น LOT)
-        card.querySelector('.asc-lot').value = rawText;
-        const lotEl = card.querySelector('.asc-lot-disp');
-        lotEl.textContent = `LOT: ${rawText}`;
-        lotEl.style.display = 'block';
+        // สำรองกรณี QR เป็นข้อความธรรมดา (ใส่ลงช่อง LOT แล้ววิ่งค้นหาข้อมูลในระบบต่อให้เลย)
+        if (lotInput) lotInput.value = rawText;
+        onAsmLotManualInput(cardId, rawText);
       }
     }
     initNav();
