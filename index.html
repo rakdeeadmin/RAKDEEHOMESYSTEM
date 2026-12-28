@@ -8792,26 +8792,32 @@ function applyScannedTagToCard(cardId, rawText) {
                       ${c.packSize > 0 ? `<span style="font-size:11px;color:var(--muted);"> (บรรจุ ${c.packSize}/ลัง)</span>` : ''}
                     </div>
 
-                    <!-- ช่องกรอกจำนวนที่จะส่ง (แสดงเฉพาะการ์ดที่ติ๊กเลือก) -->
+                    <!-- ช่องกรอกจำนวนชิ้น (คำนวณลัง + ลังเศษให้อัตโนมัติ) -->
                     ${isSel ? `
-                      <div style="margin-top:4px;padding-top:10px;border-top:1px dashed rgba(0,0,0,0.12);display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-                        <div>
-                          <label style="display:block;font-size:11px;font-weight:700;color:var(--blue);margin-bottom:3px;">
-                            ส่งกี่ลัง (สูงสุด ${c.remainPacks})
-                          </label>
-                          <input type="number" min="1" max="${c.remainPacks}" value="${curPacks}"
-                                 oninput="onReadyCardPacksInput('${c.id}', this.value, ${c.remainPacks}, ${c.remainQty}, ${c.packSize})"
-                                 style="width:100%;padding:7px 10px;border-radius:10px;border:1px solid rgba(37,99,235,0.35);font-size:14px;font-weight:700;text-align:center;">
-                        </div>
-                        <div>
-                          <label style="display:block;font-size:11px;font-weight:700;color:var(--green);margin-bottom:3px;">
-                            กี่ชิ้น (สูงสุด ${c.remainQty})
-                          </label>
-                          <input type="number" id="readyQty_${c.id}" min="1" max="${c.remainQty}" value="${curQty}"
-                                 oninput="onReadyCardQtyInput('${c.id}', this.value, ${c.remainPacks}, ${c.remainQty}, ${c.packSize})"
-                                 style="width:100%;padding:7px 10px;border-radius:10px;border:1px solid rgba(5,150,105,0.35);font-size:14px;font-weight:700;text-align:center;">
-                        </div>
-                      </div>
+                      ${(() => {
+                        const fullP = c.packSize > 0 ? Math.floor(curQty / c.packSize) : 0;
+                        const remQ  = c.packSize > 0 ? (curQty % c.packSize) : 0;
+                        const packTxt = c.packSize > 0
+                          ? (remQ > 0
+                              ? `เต็ม <b>${fullP.toLocaleString()}</b> ลัง + ลังเศษ <b>1</b> ใบ (<b style="color:var(--amber);">${remQ.toLocaleString()}</b> ชิ้น) = รวม <b>${(fullP + 1).toLocaleString()}</b> ลัง`
+                              : `เต็ม <b>${fullP.toLocaleString()}</b> ลัง (ไม่มีเศษ)`)
+                          : `<b>${curPacks.toLocaleString()}</b> ลัง/ถุง`;
+                        return `
+                          <div style="margin-top:4px;padding-top:10px;border-top:1px dashed rgba(0,0,0,0.12);display:grid;gap:8px;">
+                            <div>
+                              <label style="display:block;font-size:11px;font-weight:700;color:var(--green);margin-bottom:3px;">
+                                ต้องการส่งกี่ชิ้น (สูงสุด ${c.remainQty.toLocaleString()} ชิ้น)
+                              </label>
+                              <input type="number" id="readyQty_${c.id}" min="1" max="${c.remainQty}" value="${curQty}"
+                                     oninput="onReadyCardQtyInput('${c.id}', this.value, ${c.remainPacks}, ${c.remainQty}, ${c.packSize})"
+                                     style="width:100%;padding:8px 10px;border-radius:10px;border:1px solid rgba(5,150,105,0.35);font-size:15px;font-weight:700;text-align:center;">
+                            </div>
+                            <div id="readyPackCalc_${c.id}"
+                                 style="font-size:12px;color:#1e3a8a;background:rgba(37,99,235,0.08);padding:7px 10px;border-radius:10px;text-align:center;">
+                              ${packTxt}
+                            </div>
+                          </div>`;
+                      })()}
                     ` : ''}
                   </div>`;
               }).join('')}
@@ -8883,14 +8889,34 @@ function applyScannedTagToCard(cardId, rawText) {
       if (qtyEl) qtyEl.value = qty;
     }
 
-    // กรอกจำนวนชิ้น -> ล็อกไม่ให้เกิน maxQty
+    // กรอกจำนวนชิ้น -> ล็อกไม่ให้เกิน maxQty และคำนวณลังเต็ม + ลังเศษอัตโนมัติ
     function onReadyCardQtyInput(id, rawVal, maxPacks, maxQty, packSize) {
       let qty = parseInt(rawVal || '0', 10);
       if (isNaN(qty) || qty < 0) qty = 0;
-      if (qty > maxQty) qty = maxQty;
+      if (qty > maxQty) {
+        qty = maxQty;
+        const qtyEl = document.getElementById(`readyQty_${id}`);
+        if (qtyEl) qtyEl.value = maxQty;
+      }
 
-      const packs = packSize > 0 ? Math.min(maxPacks, Math.ceil(qty / packSize)) : maxPacks;
-      state.readySelectedMap[id] = { packs, qty, maxPacks, maxQty, packSize };
+      const fullPacks = packSize > 0 ? Math.floor(qty / packSize) : 0;
+      const remQty = packSize > 0 ? (qty % packSize) : 0;
+      const packs = packSize > 0 ? Math.min(maxPacks, fullPacks + (remQty > 0 ? 1 : 0)) : maxPacks;
+
+      state.readySelectedMap[id] = { packs, qty, maxPacks, maxQty, packSize, fullPacks, remQty };
+
+      const calcEl = document.getElementById(`readyPackCalc_${id}`);
+      if (calcEl) {
+        if (qty <= 0) {
+          calcEl.innerHTML = 'กรุณาระบุจำนวนชิ้นที่ต้องการส่งครับ';
+        } else if (packSize > 0) {
+          calcEl.innerHTML = remQty > 0
+            ? `เต็ม <b>${fullPacks.toLocaleString()}</b> ลัง + ลังเศษ <b>1</b> ใบ (<b style="color:var(--amber);">${remQty.toLocaleString()}</b> ชิ้น) = รวม <b>${packs.toLocaleString()}</b> ลัง`
+            : `เต็ม <b>${fullPacks.toLocaleString()}</b> ลัง (ไม่มีเศษ)`;
+        } else {
+          calcEl.innerHTML = `<b>${packs.toLocaleString()}</b> ลัง/ถุง`;
+        }
+      }
     }
 
     // หน้าต่างสรุปสินค้าพร้อมส่งก่อนกดยืนยัน
