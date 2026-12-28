@@ -2041,6 +2041,8 @@ if (cur === 'BOM') {
           asmMainHtml = renderAssemblyPartsReqView();
         } else if (curSub === 'assembly_report') {
           asmMainHtml = renderAssemblyReportsView();
+        } else if (curSub === 'packing') {
+          asmMainHtml = renderPackingReportsView();
         }
 
         const amCount = (state.workOrders || []).filter(w => w.WOType === 'AMRQ').length;
@@ -8336,6 +8338,291 @@ function applyScannedTagToCard(cardId, rawText) {
         onAsmLotManualInput(cardId, rawText);
       }
     }
+
+    // ===== สร้างเลข LOT การบรรจุฟอร์แมต PKYYMMDD-XX (เช่น PK691228-01) =====
+    function generateNextPackLot(dateStr) {
+      const d = dateStr || new Date().toISOString().slice(0, 10);
+      const yAD = parseInt(d.slice(0, 4), 10);
+      const yBE2 = String((yAD + 543) % 100).padStart(2, '0');
+      const mmdd = d.slice(5, 7) + d.slice(8, 10);
+      const prefix = `PK${yBE2}${mmdd}-`;
+
+      const existing = (state.prodReports || [])
+        .filter(r => r.Stage === 'PACK' && String(r.LotNo || '').startsWith(prefix));
+      let maxSeq = 0;
+      existing.forEach(r => {
+        const parts = String(r.LotNo || '').split('-');
+        const n = parseInt(parts[1] || '0', 10);
+        if (!isNaN(n) && n > maxSeq) maxSeq = n;
+      });
+      return `${prefix}${String(maxSeq + 1).padStart(2, '0')}`;
+    }
+
+    function onPackDateChange(newDate) {
+      const badge = document.getElementById('packLotPreviewBadge');
+      const hidden = document.getElementById('packLotHiddenInput');
+      if (!badge || !hidden) return;
+      const lot = generateNextPackLot(newDate);
+      badge.textContent = `LOT: ${lot}`;
+      hidden.value = lot;
+    }
+
+    // ===== หน้ารายงานการบรรจุ (Stage = 'PACK') =====
+    function renderPackingReportsView() {
+      const list = [...(state.prodReports || [])]
+        .filter(r => r.Stage === 'PACK')
+        .reverse();
+
+      const sumTotalQty = list.reduce((s, r) => s + Number(r.GoodQty || 0), 0);
+      let sumTotalPacks = 0;
+      list.forEach(r => {
+        try {
+          const p = JSON.parse(r.ParamsJSON || '{}');
+          sumTotalPacks += Number(p.totalPacks || 0);
+        } catch (e) {}
+      });
+
+      return `
+        <div class="pr-toolbar">
+          <div class="section-title" style="margin:0;font-size:17px;">
+            <i data-lucide="package-check" style="width:18px;"></i> รายงานการบรรจุ (${list.length})
+          </div>
+          <button class="btn btn-primary pr-btn-full" onclick="openPackingReportModal()">
+            <i data-lucide="plus" style="width:16px;"></i> รายงานบรรจุ
+          </button>
+        </div>
+
+        <div class="pr-kpi-strip" style="grid-template-columns:repeat(2,1fr);">
+          <div class="glass-card pr-kpi-card">
+            <div class="k-lbl">ยอดสินค้าบรรจุแล้ว (ชิ้น)</div>
+            <div class="k-val" style="color:var(--green);">${sumTotalQty.toLocaleString()}</div>
+          </div>
+          <div class="glass-card pr-kpi-card">
+            <div class="k-lbl">จำนวนลัง / ถุงรวม</div>
+            <div class="k-val" style="color:var(--blue);">${sumTotalPacks.toLocaleString()}</div>
+          </div>
+        </div>
+
+        ${list.length === 0
+          ? `<div class="glass-card" style="text-align:center;padding:36px 16px;color:var(--muted);font-size:14px;">ยังไม่มีรายงานการบรรจุ กดปุ่ม "+ รายงานบรรจุ" ด้านบนได้เลยครับ</div>`
+          : `<div class="pr-grid">
+              ${list.map(r => {
+                let p = {};
+                try { p = JSON.parse(r.ParamsJSON || '{}'); } catch (e) {}
+                const packSize = Number(p.packSize || 0);
+                const fullPacks = Number(p.fullPacks || 0);
+                const remQty = Number(p.remainderQty || 0);
+                const totalPacks = Number(p.totalPacks || 0);
+                return `
+                  <div class="glass-card pr-card">
+                    <div class="pr-card-top">
+                      <div>
+                        <div class="pr-id">${r.ReportID}</div>
+                        <div class="pr-lot">${r.LotNo || '-'}</div>
+                      </div>
+                      <span class="badge done" style="font-size:12px;">${totalPacks.toLocaleString()} ลัง/ถุง</span>
+                    </div>
+                    <div style="font-size:15px;font-weight:700;color:var(--text);">
+                      ${fmtCode(r.TargetCode)} · ${r.TargetName || '-'}
+                    </div>
+                    <div class="pr-stats">
+                      <div class="pr-stat-box"><div class="pr-stat-label">บรรจุทั้งหมด</div><div class="pr-stat-val" style="color:var(--green);">${Number(r.GoodQty || 0).toLocaleString()}</div></div>
+                      <div class="pr-stat-box"><div class="pr-stat-label">ขนาดบรรจุ</div><div class="pr-stat-val">${packSize.toLocaleString()}</div></div>
+                      <div class="pr-stat-box"><div class="pr-stat-label">เศษ</div><div class="pr-stat-val" style="color:${remQty > 0 ? 'var(--amber)' : 'var(--muted)'};">${remQty.toLocaleString()}</div></div>
+                    </div>
+                    <div style="font-size:12px;background:rgba(37,99,235,0.06);padding:8px 10px;border-radius:10px;color:#1e3a8a;">
+                      ${remQty > 0
+                        ? `เต็ม <b>${fullPacks.toLocaleString()}</b> ลัง/ถุง + ลัง/ถุงเศษ <b>1</b> ใบ (<b>${remQty.toLocaleString()}</b> ชิ้น)`
+                        : `เต็ม <b>${fullPacks.toLocaleString()}</b> ลัง/ถุง (ไม่มีเศษ)`
+                      }
+                    </div>
+                    <div class="pr-meta">
+                      <span>วันที่: <b>${r.ProdDate || '-'}</b></span>
+                      <span>อ้างอิงประกอบ: <b>${p.asmLot || r.PLNo || '-'}</b></span>
+                      <span>ผู้บรรจุ: <b>${r.Operator || '-'}</b></span>
+                    </div>
+                  </div>`;
+              }).join('')}
+            </div>`
+        }`;
+    }
+
+    // ===== หน้าต่างบันทึกรายงานการบรรจุ =====
+    function openPackingReportModal() {
+      const today = new Date().toISOString().slice(0, 10);
+      const nextLot = generateNextPackLot(today);
+
+      // ดึงรายการสินค้าสำเร็จรูปที่ประกอบแล้ว (Stage = 'FG')
+      const fgList = [...(state.prodReports || [])].filter(r => r.Stage === 'FG').reverse();
+      const fgOpts = fgList.map(r => {
+        const code = fmtCode(r.TargetCode);
+        const label = `${r.LotNo || r.ReportID} · ${code} ${r.TargetName || ''} (OK: ${Number(r.GoodQty || 0).toLocaleString()} ชิ้น)`;
+        return `<option value="${r.ReportID}" data-code="${code}" data-name="${String(r.TargetName || '').replace(/"/g, '"')}" data-lot="${r.LotNo || ''}" data-qty="${Number(r.GoodQty || 0)}">${label}</option>`;
+      }).join('');
+
+      openModal(`
+        <h3 style="margin-top:0;font-size:18px;">บันทึกรายงานการบรรจุ</h3>
+        <div class="item-sub" style="margin-bottom:12px;">ดึงยอดจากสินค้าสำเร็จรูปที่ประกอบแล้ว พร้อมคำนวณจำนวนลัง/ถุงอัตโนมัติ</div>
+        <form onsubmit="submitPackingReport(event)">
+          <div class="pr-form-sec">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
+              <div class="pr-form-sec-title" style="margin:0;">1. ข้อมูลการบรรจุ</div>
+              <span id="packLotPreviewBadge" style="background:linear-gradient(135deg,#2563eb,#7c3aed);color:#fff;padding:4px 12px;border-radius:999px;font-size:12px;font-weight:700;">
+                LOT: ${nextLot}
+              </span>
+              <input type="hidden" name="LotNo" id="packLotHiddenInput" value="${nextLot}">
+            </div>
+
+            <div class="field">
+              <label>วันที่บรรจุ</label>
+              <input type="date" name="ProdDate" value="${today}" required onchange="onPackDateChange(this.value)">
+            </div>
+
+            <div class="field">
+              <label>เลือกสินค้าสำเร็จรูปที่ประกอบแล้ว (LOT การประกอบ)</label>
+              <select name="AsmReportID" id="packAsmSelect" required onchange="onPackAsmChange(this)">
+                <option value="">-- เลือกสินค้าที่ประกอบแล้ว --</option>
+                ${fgOpts || '<option value="" disabled>ยังไม่มีรายงานการประกอบ</option>'}
+              </select>
+            </div>
+
+            <div class="pr-form-grid">
+              <div class="field">
+                <label>จำนวนที่นำมาบรรจุ (ชิ้น)</label>
+                <input type="number" name="PackTotalQty" id="packTotalQtyInput" min="1" required placeholder="0" oninput="recalcPackingBox()">
+              </div>
+              <div class="field">
+                <label>ขนาดบรรจุ (ชิ้น / ลังหรือถุง)</label>
+                <input type="number" name="PackSize" id="packSizeInput" min="1" required placeholder="ดึงจากข้อมูลสินค้า" oninput="recalcPackingBox()">
+              </div>
+            </div>
+
+            <!-- กล่องสรุปผลคำนวณลัง/ถุง + ลังเศษ -->
+            <div id="packCalcResultBox" style="margin-top:6px;padding:12px;border-radius:14px;background:rgba(37,99,235,0.08);border:1px solid rgba(37,99,235,0.2);font-size:13px;line-height:1.7;">
+              เลือกสินค้าและกรอกจำนวน ระบบจะคำนวณ <b>ลัง/ถุง</b> และ <b>เศษ</b> ให้อัตโนมัติครับ
+            </div>
+          </div>
+
+          <div class="pr-form-sec">
+            <div class="pr-form-sec-title">2. ผู้บรรจุ & หมายเหตุ</div>
+            <div class="field">
+              <label>ชื่อผู้บรรจุ</label>
+              <input name="Operator" required placeholder="ระบุชื่อพนักงาน">
+            </div>
+            <div class="field">
+              <label>หมายเหตุเพิ่มเติม</label>
+              <textarea name="Note" rows="2" placeholder="ถ้ามี"></textarea>
+            </div>
+          </div>
+
+          <button type="submit" class="btn btn-primary pr-btn-full" style="width:100%;font-size:15px;padding:12px;">
+            <i data-lucide="save" style="width:16px;"></i> บันทึกรายงานบรรจุ
+          </button>
+        </form>`);
+    }
+
+    function onPackAsmChange(sel) {
+      const opt = sel.options[sel.selectedIndex];
+      const qtyInput = document.getElementById('packTotalQtyInput');
+      const sizeInput = document.getElementById('packSizeInput');
+      if (!opt || !opt.value) {
+        if (qtyInput) qtyInput.value = '';
+        if (sizeInput) sizeInput.value = '';
+        recalcPackingBox();
+        return;
+      }
+
+      const code = fmtCode(opt.dataset.code || '');
+      const qty = Number(opt.dataset.qty || 0);
+      const prod = (state.products || []).find(p => fmtCode(p.ProductCode) === code);
+      const packQty = prod && Number(prod.PackQty || 0) > 0 ? Number(prod.PackQty) : '';
+
+      if (qtyInput) qtyInput.value = qty || '';
+      if (sizeInput) sizeInput.value = packQty;
+      recalcPackingBox();
+    }
+
+    function recalcPackingBox() {
+      const box = document.getElementById('packCalcResultBox');
+      if (!box) return;
+      const qty = Number(document.getElementById('packTotalQtyInput')?.value || 0);
+      const size = Number(document.getElementById('packSizeInput')?.value || 0);
+
+      if (qty <= 0 || size <= 0) {
+        box.innerHTML = 'กรุณากรอก <b>จำนวนที่นำมาบรรจุ</b> และ <b>ขนาดบรรจุ</b> ให้ครบครับ';
+        return;
+      }
+
+      const fullPacks = Math.floor(qty / size);
+      const rem = qty % size;
+      const totalPacks = fullPacks + (rem > 0 ? 1 : 0);
+
+      if (rem === 0) {
+        box.innerHTML = `
+          <div style="font-size:15px;font-weight:700;color:var(--green);">
+            = ${totalPacks.toLocaleString()} ลัง / ถุง (เต็มทั้งหมด)
+          </div>
+          <div style="font-size:12px;color:var(--muted);">
+            คำนวณจาก ${qty.toLocaleString()} ชิ้น ÷ ${size.toLocaleString()} ชิ้น/ลังหรือถุง
+          </div>`;
+      } else {
+        box.innerHTML = `
+          <div style="font-size:15px;font-weight:700;color:var(--blue);">
+            = ${totalPacks.toLocaleString()} ลัง / ถุง
+          </div>
+          <div style="font-size:12.5px;color:#1e293b;">
+            • เต็มขนาด: <b>${fullPacks.toLocaleString()}</b> ลัง/ถุง<br>
+            • ลัง/ถุงเศษ: <b>1</b> ใบ (จำนวนเศษ <b style="color:var(--amber);">${rem.toLocaleString()}</b> ชิ้น)
+          </div>`;
+      }
+    }
+
+    function submitPackingReport(e) {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const sel = document.getElementById('packAsmSelect');
+      const opt = sel && sel.options[sel.selectedIndex];
+      if (!opt || !opt.value) { alert('กรุณาเลือกสินค้าที่ประกอบแล้วครับ'); return; }
+
+      const qty = Number(fd.get('PackTotalQty') || 0);
+      const packSize = Number(fd.get('PackSize') || 0);
+      if (qty <= 0 || packSize <= 0) { alert('กรุณาระบุจำนวนและขนาดบรรจุให้ถูกต้องครับ'); return; }
+
+      const fullPacks = Math.floor(qty / packSize);
+      const remainderQty = qty % packSize;
+      const totalPacks = fullPacks + (remainderQty > 0 ? 1 : 0);
+
+      const payload = {
+        ProdDate: fd.get('ProdDate'),
+        PLNo: opt.value,
+        Stage: 'PACK',
+        Shift: 'D',
+        LotNo: fd.get('LotNo'),
+        TargetCode: fmtCode(opt.dataset.code || ''),
+        TargetName: opt.dataset.name || '',
+        OrderQty: Number(opt.dataset.qty || qty),
+        GoodQty: qty,
+        DefectQty: 0,
+        WarehouseQty: qty,
+        ParamsJSON: JSON.stringify({
+          asmLot: opt.dataset.lot || '',
+          packSize,
+          fullPacks,
+          remainderQty,
+          totalPacks
+        }),
+        Operator: fd.get('Operator'),
+        Note: fd.get('Note') || ''
+      };
+
+      closeModal();
+      showLoader(true);
+      google.script.run
+        .withSuccessHandler(() => refreshData())
+        .withFailureHandler(err => { showLoader(false); alert('บันทึกไม่สำเร็จ: ' + err.message); })
+        .saveProdReport(payload);
+    }
+    
     initNav();
     refreshData();
 
