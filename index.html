@@ -10421,6 +10421,7 @@ function addMatReqCard() {
     // ===== 1. หน้าเครื่องมือวัด (การ์ด 5 สถานะ + Popover ปุ่ม + เพิ่ม + ประวัติสอบเทียบ) =====
     function getInstrumentStatus(inst) {
       if (inst.status === 'ยกเลิกใช้งานแล้ว') return { key: 'retired', label: 'ยกเลิกใช้งานแล้ว', cls: '' };
+      if (inst.status === 'ไม่พร้อมใช้งาน')   return { key: 'overdue', label: 'ไม่พร้อมใช้งาน', cls: 'overdue' };
       if (!inst.nextDue) return { key: 'calibrated', label: 'สอบเทียบแล้ว', cls: 'done' };
       const today = new Date(); today.setHours(0, 0, 0, 0);
       const due = new Date(inst.nextDue); due.setHours(0, 0, 0, 0);
