@@ -803,6 +803,14 @@ function callApi(fn, args, ok, fail) {
       prFilterOpen: false,
       qcStageFilter: 'PART',           // 'PART' | 'FG',
       qcTestTypeFilter: 'Factory Test', // 'Factory Test' | 'TISI'
+      instruments: JSON.parse(localStorage.getItem('rh_instruments') || '[]'),
+      calLogs: JSON.parse(localStorage.getItem('rh_calLogs') || '[]'),
+      instAddMenuOpen: false,
+      instStatusFilter: 'all', // 'all' | 'calibrated' | 'soon' | 'overdue' | 'retired'
+      measureRecords: JSON.parse(localStorage.getItem('rh_measureRecords') || '[]'),
+      measureCats: JSON.parse(localStorage.getItem('rh_measureCats') || '["การตรวจวัดด้านคุณภาพ"]'),
+      measureCatFilter: 'all',
+      measurePeriodFilter: 'all', // 'all' | 'monthly' | 'quarterly' | 'halfyear' | 'yearly'
 
         
     };
@@ -1047,6 +1055,14 @@ function renderView() {
             <div class="glass-card shortcut-card" onclick="switchTab('Sharp')">
               <i data-lucide="scissors"></i>
               <span>ของมีคม</span>
+            </div>
+            <div class="glass-card shortcut-card" onclick="switchTab('Instruments')">
+              <i data-lucide="ruler"></i>
+              <span>เครื่องมือวัด</span>
+            </div>
+            <div class="glass-card shortcut-card" onclick="switchTab('Measurement')">
+              <i data-lucide="gauge"></i>
+              <span>การตรวจวัด</span>
             </div>
           </div>`; 
 
@@ -2530,7 +2546,10 @@ subHtml = `
           `}
         `;
 
-
+        } else if (state.activeTab === 'Instruments') {
+          view.innerHTML = renderInstrumentsView();
+        } else if (state.activeTab === 'Measurement') {
+          view.innerHTML = renderMeasurementView();
         }else {
         view.innerHTML = `
           <div class="glass-card item-card" style="text-align:center;padding:36px 20px;">
@@ -5059,22 +5078,125 @@ function openMedDispenseModal() {
 
 // ===== Modal ตั้งค่าหมวดการตรวจ QC (Factory Test & TISI) =====
 // Helper สร้างแถวข้อตรวจ (เลือกประเภทคำตอบ + หน่วยได้)
-    function buildQCCheckRowHtml(item = { label: '', type: 'pass_fail', unit: '' }) {
-      const obj = typeof item === 'string' ? { label: item, type: 'pass_fail', unit: '' } : item;
+// ===== แถวตั้งค่าข้อตรวจ QC (เพิ่ม วิธีการตรวจสอบ, เกณฑ์ตัดสิน >, <, =, ระหว่าง, ข้อความ และเครื่องมือวัด) =====
+    function buildQCCheckRowHtml(item = {}) {
+      const obj = typeof item === 'string'
+        ? { label: item, method: '', tool: 'ตรวจสอบด้วยสายตา', type: 'pass_fail', critOp: 'text', critMin: '', critMax: '', critText: '', unit: '' }
+        : {
+            label: item.label || '',
+            method: item.method || '',
+            tool: item.tool || 'ตรวจสอบด้วยสายตา',
+            type: item.type || 'pass_fail',
+            critOp: item.critOp || 'text',
+            critMin: item.critMin ?? '',
+            critMax: item.critMax ?? '',
+            critText: item.critText || '',
+            unit: item.unit || ''
+          };
+
       const isNum = obj.type === 'number';
+      const activeInst = (state.instruments || []).filter(i => i.status !== 'ยกเลิกใช้งานแล้ว');
+      const toolOpts = [
+        `<option value="ตรวจสอบด้วยสายตา" ${obj.tool === 'ตรวจสอบด้วยสายตา' ? 'selected' : ''}>ตรวจสอบด้วยสายตา</option>`,
+        ...activeInst.map(i => {
+          const val = `${i.code} · ${i.name}`;
+          return `<option value="${val}" ${obj.tool === val ? 'selected' : ''}>เครื่องมือวัด: ${val}</option>`;
+        })
+      ].join('');
+
       return `
-        <div class="qc-chk-row" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:6px;background:rgba(255,255,255,0.65);border-radius:10px;border:1px solid rgba(0,0,0,0.06);">
-          <input type="text" class="qc-chk-label" value="${String(obj.label || '').replace(/"/g, '"')}" placeholder="ชื่อข้อตรวจ เช่น น้ำหนัก / จุดดำ" style="flex:1;min-width:130px;padding:7px 10px;">
-          <select class="qc-chk-type" style="width:140px;padding:7px 8px;border-radius:10px;"
-                  onchange="this.nextElementSibling.style.display = this.value==='number' ? 'block' : 'none';">
-            <option value="pass_fail" ${obj.type==='pass_fail'?'selected':''}>ผ่าน / ไม่ผ่าน</option>
-            <option value="ok_bad"    ${obj.type==='ok_bad'?'selected':''}>ถูกต้อง / ผิดปกติ</option>
-            <option value="have_none" ${obj.type==='have_none'?'selected':''}>มี / ไม่มี</option>
-            <option value="number"    ${obj.type==='number'?'selected':''}>กรอกค่าจริง</option>
-          </select>
-          <input type="text" class="qc-chk-unit" value="${String(obj.unit || '').replace(/"/g, '"')}" placeholder="หน่วย (g)" style="width:68px;padding:7px 8px;display:${isNum ? 'block' : 'none'};">
-          <button type="button" class="btn btn-sm" style="color:var(--red);padding:6px 10px;" onclick="this.parentElement.remove()">✕</button>
+        <div class="qc-chk-row" style="display:grid;gap:6px;padding:10px;background:rgba(255,255,255,0.78);border-radius:12px;border:1px solid rgba(0,0,0,0.08);">
+          <div style="display:flex;gap:6px;align-items:center;">
+            <input type="text" class="qc-chk-label" value="${String(obj.label).replace(/"/g, '"')}"
+                   placeholder="ชื่อข้อตรวจ เช่น น้ำหนัก / จุดดำ / รอยครีบ" style="flex:1;padding:7px 10px;font-weight:600;">
+            <button type="button" class="btn btn-sm" style="color:var(--red);padding:6px 10px;" onclick="this.closest('.qc-chk-row').remove()">✕</button>
+          </div>
+
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+            <input type="text" class="qc-chk-method" value="${String(obj.method).replace(/"/g, '"')}"
+                   placeholder="วิธีการตรวจสอบ / วิธีวัดผล" style="padding:6px 9px;font-size:12px;">
+            <select class="qc-chk-tool" style="padding:6px 8px;font-size:12px;border-radius:10px;">
+              ${toolOpts}
+            </select>
+          </div>
+
+          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+            <select class="qc-chk-type" style="width:140px;padding:6px 8px;font-size:12px;border-radius:10px;"
+                    onchange="const r=this.closest('.qc-chk-row'); r.querySelector('.qc-crit-box').style.display = this.value==='number' ? 'flex' : 'none';">
+              <option value="pass_fail" ${obj.type==='pass_fail'?'selected':''}>ผ่าน / ไม่ผ่าน</option>
+              <option value="ok_bad"    ${obj.type==='ok_bad'?'selected':''}>ถูกต้อง / ผิดปกติ</option>
+              <option value="have_none" ${obj.type==='have_none'?'selected':''}>มี / ไม่มี</option>
+              <option value="number"    ${obj.type==='number'?'selected':''}>กรอกค่าจริง / เกณฑ์</option>
+            </select>
+
+            <div class="qc-crit-box" style="display:${isNum ? 'flex' : 'none'};gap:5px;align-items:center;flex:1;flex-wrap:wrap;">
+              <select class="qc-chk-op" style="padding:6px;font-size:12px;border-radius:8px;"
+                      onchange="onQCCritOpChange(this)">
+                <option value="gt"      ${obj.critOp==='gt'?'selected':''}>> (มากกว่า)</option>
+                <option value="lt"      ${obj.critOp==='lt'?'selected':''}>< (น้อยกว่า)</option>
+                <option value="eq"      ${obj.critOp==='eq'?'selected':''}>= (เท่ากับ)</option>
+                <option value="between" ${obj.critOp==='between'?'selected':''}>อยู่ระหว่าง</option>
+                <option value="text"    ${obj.critOp==='text'?'selected':''}>ข้อความ</option>
+              </select>
+
+              <input type="text" class="qc-chk-text" value="${String(obj.critText).replace(/"/g, '"')}"
+                     placeholder="ระบุเกณฑ์ข้อความ" style="width:120px;padding:6px 8px;font-size:12px;display:${obj.critOp==='text'?'block':'none'};">
+
+              <input type="number" step="0.01" class="qc-chk-min" value="${obj.critMin}"
+                     placeholder="${obj.critOp==='between'?'ต่ำสุด':'ค่า'}" style="width:70px;padding:6px;font-size:12px;display:${obj.critOp!=='text'?'block':'none'};">
+
+              <span class="qc-chk-to" style="font-size:11px;display:${obj.critOp==='between'?'inline':'none'};">ถึง</span>
+
+              <input type="number" step="0.01" class="qc-chk-max" value="${obj.critMax}"
+                     placeholder="สูงสุด" style="width:70px;padding:6px;font-size:12px;display:${obj.critOp==='between'?'block':'none'};">
+
+              <input type="text" class="qc-chk-unit" value="${String(obj.unit).replace(/"/g, '"')}"
+                     placeholder="หน่วย (g/mm)" style="width:76px;padding:6px;font-size:12px;">
+            </div>
+          </div>
         </div>`;
+    }
+
+    function onQCCritOpChange(sel) {
+      const box = sel.closest('.qc-crit-box');
+      if (!box) return;
+      const op = sel.value;
+      box.querySelector('.qc-chk-text').style.display = op === 'text' ? 'block' : 'none';
+      box.querySelector('.qc-chk-min').style.display = op !== 'text' ? 'block' : 'none';
+      box.querySelector('.qc-chk-min').placeholder = op === 'between' ? 'ต่ำสุด' : 'ค่า';
+      box.querySelector('.qc-chk-to').style.display = op === 'between' ? 'inline' : 'none';
+      box.querySelector('.qc-chk-max').style.display = op === 'between' ? 'block' : 'none';
+    }
+
+    function submitQCTemplate(e, templateId, stg, tType) {
+      e.preventDefault();
+      const groupName = e.target.GroupName.value.trim();
+      const checks = Array.from(e.target.querySelectorAll('.qc-chk-row')).map(row => ({
+        label: row.querySelector('.qc-chk-label').value.trim(),
+        method: row.querySelector('.qc-chk-method')?.value.trim() || '',
+        tool: row.querySelector('.qc-chk-tool')?.value || 'ตรวจสอบด้วยสายตา',
+        type: row.querySelector('.qc-chk-type').value,
+        critOp: row.querySelector('.qc-chk-op')?.value || 'text',
+        critMin: row.querySelector('.qc-chk-min')?.value || '',
+        critMax: row.querySelector('.qc-chk-max')?.value || '',
+        critText: row.querySelector('.qc-chk-text')?.value.trim() || '',
+        unit: row.querySelector('.qc-chk-unit')?.value.trim() || ''
+      })).filter(x => x.label);
+
+      const codes = Array.from(e.target.querySelectorAll('.qc-target-chk:checked')).map(el => el.value);
+      if (checks.length === 0) { alert('กรุณากรอกข้อตรวจอย่างน้อย 1 ข้อครับ'); return; }
+      closeModal(); showLoader(true);
+      google.script.run
+        .withSuccessHandler(() => refreshData())
+        .withFailureHandler(err => { showLoader(false); alert('บันทึกไม่สำเร็จ: ' + err.message); })
+        .saveQCTemplate({
+          TemplateID: templateId,
+          Stage: stg,
+          TestType: tType,
+          GroupName: groupName,
+          ChecklistJSON: JSON.stringify(checks),
+          TargetCodesJSON: JSON.stringify(codes)
+        });
     }
 
     // ===== Modal ตั้งค่าหมวดการตรวจ QC (Factory Test & TISI) =====
@@ -10295,6 +10417,300 @@ function addMatReqCard() {
           FileURL: fd.get('FileURL') || '',
           Note: noteText
         });
+    }
+    // ===== 1. หน้าเครื่องมือวัด (การ์ด 5 สถานะ + Popover ปุ่ม + เพิ่ม + ประวัติสอบเทียบ) =====
+    function getInstrumentStatus(inst) {
+      if (inst.status === 'ยกเลิกใช้งานแล้ว') return { key: 'retired', label: 'ยกเลิกใช้งานแล้ว', cls: '' };
+      if (!inst.nextDue) return { key: 'calibrated', label: 'สอบเทียบแล้ว', cls: 'done' };
+      const today = new Date(); today.setHours(0, 0, 0, 0);
+      const due = new Date(inst.nextDue); due.setHours(0, 0, 0, 0);
+      const diffDays = Math.round((due - today) / (1000 * 60 * 60 * 24));
+      if (diffDays < 0) return { key: 'overdue', label: 'เลยกำหนด', cls: 'overdue' };
+      if (diffDays <= 30) return { key: 'soon', label: 'ใกล้ครบกำหนด', cls: 'soon' };
+      return { key: 'calibrated', label: 'สอบเทียบแล้ว', cls: 'done' };
+    }
+
+    function renderInstrumentsView() {
+      const list = state.instruments || [];
+      const logs = [...(state.calLogs || [])].reverse();
+      const cnt = { all: list.length, calibrated: 0, soon: 0, overdue: 0, retired: 0 };
+      list.forEach(i => { const st = getInstrumentStatus(i); cnt[st.key]++; });
+
+      const fKey = state.instStatusFilter || 'all';
+      const filtered = list.filter(i => fKey === 'all' || getInstrumentStatus(i).key === fKey);
+
+      return `
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px;">
+          <div style="display:flex;align-items:center;gap:8px;">
+            <button class="btn btn-sm" onclick="switchTab('Dashboard')"><i data-lucide="arrow-left" style="width:14px;"></i> กลับ</button>
+            <div class="section-title" style="margin:0;"><i data-lucide="ruler" style="width:18px;"></i> เครื่องมือวัด & การสอบเทียบ</div>
+          </div>
+
+          <!-- ปุ่ม + เพิ่ม แบบ Popover -->
+          <div class="pr-filter-anchor">
+            <button class="btn btn-primary btn-sm" onclick="state.instAddMenuOpen = !state.instAddMenuOpen; renderView();">
+              <i data-lucide="plus" style="width:14px;"></i> เพิ่ม
+            </button>
+            ${state.instAddMenuOpen ? `
+              <div class="pr-filter-popover" style="left:auto;right:0;width:220px;display:grid;gap:8px;" onclick="event.stopPropagation();">
+                <button class="btn btn-sm" style="justify-content:flex-start;" onclick="state.instAddMenuOpen=false;openAddInstrumentModal();">
+                  <i data-lucide="ruler" style="width:14px;color:var(--blue);"></i> + เพิ่มเครื่องมือวัด
+                </button>
+                <button class="btn btn-sm" style="justify-content:flex-start;" onclick="state.instAddMenuOpen=false;openAddCalLogModal();">
+                  <i data-lucide="check-circle" style="width:14px;color:var(--green);"></i> + เพิ่มการสอบเทียบ
+                </button>
+              </div>
+            ` : ''}
+          </div>
+        </div>
+
+        <!-- การ์ด KPI 5 ใบ -->
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:16px;">
+          <div class="glass-card kpi-card" style="${fKey==='all'?'border-color:var(--blue);background:var(--glass-strong);':''}" onclick="state.instStatusFilter='all';renderView();">
+            <div class="kpi-label">เครื่องมือวัดทั้งหมด</div><div class="kpi-value">${cnt.all}</div>
+          </div>
+          <div class="glass-card kpi-card" style="${fKey==='calibrated'?'border-color:var(--green);background:var(--glass-strong);':''}" onclick="state.instStatusFilter='calibrated';renderView();">
+            <div class="kpi-label">สอบเทียบแล้ว</div><div class="kpi-value text-green">${cnt.calibrated}</div>
+          </div>
+          <div class="glass-card kpi-card" style="${fKey==='soon'?'border-color:var(--amber);background:var(--glass-strong);':''}" onclick="state.instStatusFilter='soon';renderView();">
+            <div class="kpi-label">ใกล้ครบกำหนดสอบเทียบ</div><div class="kpi-value text-amber">${cnt.soon}</div>
+          </div>
+          <div class="glass-card kpi-card" style="${fKey==='overdue'?'border-color:var(--red);background:var(--glass-strong);':''}" onclick="state.instStatusFilter='overdue';renderView();">
+            <div class="kpi-label">เลยกำหนด</div><div class="kpi-value text-red">${cnt.overdue}</div>
+          </div>
+          <div class="glass-card kpi-card" style="${fKey==='retired'?'border-color:#64748b;background:var(--glass-strong);':''}" onclick="state.instStatusFilter='retired';renderView();">
+            <div class="kpi-label">ยกเลิกใช้งานแล้ว</div><div class="kpi-value" style="color:#64748b;">${cnt.retired}</div>
+          </div>
+        </div>
+
+        <div class="section-title"><i data-lucide="list" style="width:16px;"></i> ทะเบียนเครื่องมือวัด (${filtered.length})</div>
+        <div class="gantt-wrap" style="margin-bottom:20px;">
+          <table class="gantt-table" style="min-width:650px;">
+            <thead>
+              <tr><th>รหัสเครื่องมือวัด</th><th>ชื่อเครื่องมือวัด</th><th>สอบเทียบล่าสุด</th><th>ครบกำหนด</th><th>สถานะ</th></tr>
+            </thead>
+            <tbody>
+              ${filtered.length === 0
+                ? '<tr><td colspan="5" style="padding:20px;color:var(--muted);">ยังไม่มีเครื่องมือวัด กด "+ เพิ่ม → + เพิ่มเครื่องมือวัด" ได้เลยครับ</td></tr>'
+                : filtered.map(i => {
+                    const st = getInstrumentStatus(i);
+                    return `<tr>
+                      <td><b>${i.code}</b></td>
+                      <td style="text-align:left;padding-left:10px;">${i.name}</td>
+                      <td>${i.lastCal || '-'}</td>
+                      <td>${i.nextDue || '-'}</td>
+                      <td><span class="badge ${st.cls}">${st.label}</span></td>
+                    </tr>`;
+                  }).join('')}
+            </tbody>
+          </table>
+        </div>
+
+        <div class="section-title"><i data-lucide="history" style="width:16px;"></i> ประวัติการสอบเทียบ (${logs.length})</div>
+        <div class="gantt-wrap">
+          <table class="gantt-table" style="min-width:650px;">
+            <thead>
+              <tr><th>วันที่</th><th>รหัสเครื่องมือวัด</th><th>วันที่สอบเทียบล่าสุด</th><th>ครบกำหนด</th><th>สถานะ</th></tr>
+            </thead>
+            <tbody>
+              ${logs.length === 0
+                ? '<tr><td colspan="5" style="padding:20px;color:var(--muted);">ยังไม่มีประวัติการสอบเทียบ</td></tr>'
+                : logs.map(l => `
+                  <tr>
+                    <td>${l.logDate || '-'}</td>
+                    <td><b>${l.code}</b></td>
+                    <td>${l.calDate || '-'}</td>
+                    <td>${l.nextDue || '-'}</td>
+                    <td><span class="badge ${l.result==='ผ่าน'?'done':'overdue'}">${l.result || 'ผ่าน'}</span></td>
+                  </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>`;
+    }
+
+    function openAddInstrumentModal() {
+      const today = new Date().toISOString().slice(0, 10);
+      openModal(`
+        <h3 style="margin-top:0;">+ เพิ่มเครื่องมือวัด</h3>
+        <form onsubmit="submitAddInstrument(event)">
+          <div class="field"><label>รหัสเครื่องมือวัด</label><input name="code" required placeholder="เช่น CAL-001"></div>
+          <div class="field"><label>ชื่อเครื่องมือวัด</label><input name="name" required placeholder="เช่น เวอร์เนียร์คาลิเปอร์ 150 mm"></div>
+          <div class="pr-form-grid">
+            <div class="field"><label>วันที่สอบเทียบล่าสุด</label><input type="date" name="lastCal" value="${today}"></div>
+            <div class="field"><label>ครบกำหนดสอบเทียบถัดไป</label><input type="date" name="nextDue"></div>
+          </div>
+          <div class="field">
+            <label>สถานะการใช้งาน</label>
+            <select name="status">
+              <option value="ใช้งานปกติ">ใช้งานปกติ</option>
+              <option value="ยกเลิกใช้งานแล้ว">ยกเลิกใช้งานแล้ว</option>
+            </select>
+          </div>
+          <button type="submit" class="btn btn-primary" style="width:100%;">บันทึกเครื่องมือวัด</button>
+        </form>`);
+    }
+
+    function submitAddInstrument(e) {
+      e.preventDefault();
+      const d = Object.fromEntries(new FormData(e.target));
+      state.instruments.push(d);
+      localStorage.setItem('rh_instruments', JSON.stringify(state.instruments));
+      closeModal();
+      renderView();
+    }
+
+    function openAddCalLogModal() {
+      const today = new Date().toISOString().slice(0, 10);
+      const opts = (state.instruments || []).map(i => `<option value="${i.code}">${i.code} · ${i.name}</option>`).join('');
+      if (!opts) { alert('กรุณาเพิ่มเครื่องมือวัดก่อนบันทึกการสอบเทียบครับ'); return; }
+      openModal(`
+        <h3 style="margin-top:0;">+ เพิ่มการสอบเทียบ</h3>
+        <form onsubmit="submitAddCalLog(event)">
+          <div class="field"><label>เลือกเครื่องมือวัด</label><select name="code" required>${opts}</select></div>
+          <div class="pr-form-grid">
+            <div class="field"><label>วันที่สอบเทียบล่าสุด</label><input type="date" name="calDate" value="${today}" required></div>
+            <div class="field"><label>ครบกำหนดครั้งถัดไป</label><input type="date" name="nextDue" required></div>
+          </div>
+          <div class="field">
+            <label>ผลการสอบเทียบ</label>
+            <select name="result"><option value="ผ่าน">ผ่าน</option><option value="ไม่ผ่าน">ไม่ผ่าน</option></select>
+          </div>
+          <button type="submit" class="btn btn-primary" style="width:100%;">บันทึกการสอบเทียบ</button>
+        </form>`);
+    }
+
+    function submitAddCalLog(e) {
+      e.preventDefault();
+      const d = Object.fromEntries(new FormData(e.target));
+      d.logDate = new Date().toISOString().slice(0, 10);
+      state.calLogs.push(d);
+      const inst = state.instruments.find(x => x.code === d.code);
+      if (inst) { inst.lastCal = d.calDate; inst.nextDue = d.nextDue; }
+      localStorage.setItem('rh_calLogs', JSON.stringify(state.calLogs));
+      localStorage.setItem('rh_instruments', JSON.stringify(state.instruments));
+      closeModal();
+      renderView();
+    }
+
+    // ===== 2. หน้าการตรวจวัด (การ์ดหมวด + เพิ่มหมวด + กรองรายเดือน/ไตรมาส/ครึ่งปี/รายปี) =====
+    function renderMeasurementView() {
+      const cats = state.measureCats || ['การตรวจวัดด้านคุณภาพ'];
+      const recs = [...(state.measureRecords || [])].reverse();
+      const catF = state.measureCatFilter || 'all';
+      const perF = state.measurePeriodFilter || 'all';
+
+      const filtered = recs.filter(r => {
+        if (catF !== 'all' && r.category !== catF) return false;
+        if (perF !== 'all' && r.period !== perF) return false;
+        return true;
+      });
+
+      const periodLabels = { all: 'ทั้งหมด', monthly: 'รายเดือน', quarterly: 'รายไตรมาส', halfyear: 'รายครึ่งปี', yearly: 'รายปี' };
+
+      return `
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px;">
+          <div style="display:flex;align-items:center;gap:8px;">
+            <button class="btn btn-sm" onclick="switchTab('Dashboard')"><i data-lucide="arrow-left" style="width:14px;"></i> กลับ</button>
+            <div class="section-title" style="margin:0;"><i data-lucide="gauge" style="width:18px;"></i> การตรวจวัด</div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn btn-sm" onclick="openAddMeasureCatModal()">+ เพิ่มหมวดการตรวจวัด</button>
+            <button class="btn btn-primary btn-sm" onclick="openAddMeasureRecordModal()">+ บันทึกการตรวจวัด</button>
+          </div>
+        </div>
+
+        <!-- การ์ดหมวดการตรวจวัด -->
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:14px;">
+          <div class="glass-card kpi-card" style="${catF==='all'?'border-color:var(--blue);background:var(--glass-strong);':''}" onclick="state.measureCatFilter='all';renderView();">
+            <div class="kpi-label">การตรวจวัดทั้งหมด</div><div class="kpi-value">${recs.length}</div>
+          </div>
+          ${cats.map(c => {
+            const cnt = recs.filter(r => r.category === c).length;
+            return `
+              <div class="glass-card kpi-card" style="${catF===c?'border-color:var(--blue);background:var(--glass-strong);':''}" onclick="state.measureCatFilter='${c.replace(/'/g,"\\'")}';renderView();">
+                <div class="kpi-label">${c}</div><div class="kpi-value text-blue">${cnt}</div>
+              </div>`;
+          }).join('')}
+        </div>
+
+        <!-- ตัวกรองช่วงเวลา: รายเดือน / รายไตรมาส / รายครึ่งปี / รายปี -->
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px;">
+          ${Object.entries(periodLabels).map(([k, lbl]) => `
+            <button class="btn btn-sm ${perF===k?'btn-primary':''}" onclick="state.measurePeriodFilter='${k}';renderView();">${lbl}</button>
+          `).join('')}
+        </div>
+
+        <div class="gantt-wrap">
+          <table class="gantt-table" style="min-width:650px;">
+            <thead>
+              <tr><th>วันที่</th><th>หมวดการตรวจวัด</th><th>หัวข้อ / ค่าที่วัดได้</th><th>รอบความถี่</th><th>ผู้ตรวจวัด</th><th>ผล</th></tr>
+            </thead>
+            <tbody>
+              ${filtered.length === 0
+                ? '<tr><td colspan="6" style="padding:20px;color:var(--muted);">ยังไม่มีบันทึกการตรวจวัดในช่วงเวลานี้</td></tr>'
+                : filtered.map(r => `
+                  <tr>
+                    <td>${r.date || '-'}</td>
+                    <td><span class="badge doing">${r.category || '-'}</span></td>
+                    <td style="text-align:left;padding-left:10px;"><b>${r.title || '-'}</b>${r.value ? ` · ${r.value}` : ''}</td>
+                    <td>${periodLabels[r.period] || r.period || '-'}</td>
+                    <td>${r.inspector || '-'}</td>
+                    <td><span class="badge ${r.result==='ผ่าน'?'done':'overdue'}">${r.result || 'ผ่าน'}</span></td>
+                  </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>`;
+    }
+
+    function openAddMeasureCatModal() {
+      const name = prompt('ระบุชื่อหมวดการตรวจวัดใหม่ (เช่น การตรวจวัดสิ่งแวดล้อม / เสียง / แสง):', '');
+      if (!name || !name.trim()) return;
+      if (!state.measureCats.includes(name.trim())) {
+        state.measureCats.push(name.trim());
+        localStorage.setItem('rh_measureCats', JSON.stringify(state.measureCats));
+      }
+      renderView();
+    }
+
+    function openAddMeasureRecordModal() {
+      const today = new Date().toISOString().slice(0, 10);
+      const catOpts = (state.measureCats || []).map(c => `<option value="${c}">${c}</option>`).join('');
+      openModal(`
+        <h3 style="margin-top:0;">+ บันทึกการตรวจวัด</h3>
+        <form onsubmit="submitAddMeasureRecord(event)">
+          <div class="field"><label>หมวดการตรวจวัด</label><select name="category" required>${catOpts}</select></div>
+          <div class="field"><label>หัวข้อที่ตรวจวัด</label><input name="title" required placeholder="เช่น วัดความสว่างจุด QC"></div>
+          <div class="pr-form-grid">
+            <div class="field"><label>ค่าที่วัดได้</label><input name="value" placeholder="เช่น 520 Lux"></div>
+            <div class="field">
+              <label>รอบความถี่</label>
+              <select name="period">
+                <option value="monthly">รายเดือน</option>
+                <option value="quarterly">รายไตรมาส</option>
+                <option value="halfyear">รายครึ่งปี</option>
+                <option value="yearly">รายปี</option>
+              </select>
+            </div>
+          </div>
+          <div class="pr-form-grid">
+            <div class="field"><label>วันที่ตรวจวัด</label><input type="date" name="date" value="${today}" required></div>
+            <div class="field">
+              <label>ผลการตรวจวัด</label>
+              <select name="result"><option value="ผ่าน">ผ่าน</option><option value="ไม่ผ่าน">ไม่ผ่าน</option></select>
+            </div>
+          </div>
+          <div class="field"><label>ผู้ตรวจวัด</label><input name="inspector" required></div>
+          <button type="submit" class="btn btn-primary" style="width:100%;">บันทึกการตรวจวัด</button>
+        </form>`);
+    }
+
+    function submitAddMeasureRecord(e) {
+      e.preventDefault();
+      const d = Object.fromEntries(new FormData(e.target));
+      state.measureRecords.push(d);
+      localStorage.setItem('rh_measureRecords', JSON.stringify(state.measureRecords));
+      closeModal();
+      renderView();
     }
     
     initNav();
