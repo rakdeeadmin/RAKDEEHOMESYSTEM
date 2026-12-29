@@ -1362,6 +1362,9 @@ let mainAreaHtml = `
         if (curSub === 'planning') {
           mainAreaHtml = renderWorkOrdersView('PDRQ');
         }
+        if (curSub === 'material') {
+          mainAreaHtml = renderMaterialReqView();
+        }
         if (curSub === 'report' || curSub === 'reports'){
           mainAreaHtml = renderProdReportsView();
         }
@@ -9562,6 +9565,426 @@ function applyScannedTagToCard(cardId, rawText) {
       `);
       printWin.document.close();
     }
+
+    // ===== หน้า Production -> เบิกวัตถุดิบ (อ้างอิง PDRQ + คำนวณสีอัตโนมัติ + พิมพ์ A4) =====
+    function renderMaterialReqView() {
+      const pdrqList = [...(state.workOrders || [])].filter(w => w.WOType === 'PDRQ').reverse();
+      const woOpts = pdrqList.map(w => {
+        const src = w.OrderID ? `ออเดอร์: ${w.OrderID}` : 'เติม Stock';
+        return `<option value="${w.WOID}" data-src="${src}" data-prod="${fmtCode(w.ProductCode)}" data-name="${String(w.ProductName || '').replace(/"/g, '"')}">${w.WOID} · ${src} (${w.ProductName || w.ProductCode || '-'})</option>`;
+      }).join('');
+
+      const today = new Date().toISOString().slice(0, 10);
+
+      // สร้าง datalist รวมรหัสชิ้นส่วน (Parts) ไว้ใช้ร่วมกันทุกการ์ด
+      let dl = document.getElementById('matReqPartsDataList');
+      if (!dl) {
+        dl = document.createElement('datalist');
+        dl.id = 'matReqPartsDataList';
+        document.body.appendChild(dl);
+      }
+      dl.innerHTML = (state.parts || []).map(p =>
+        `<option value="${p.PartCode}">${p.PartName || ''} · ${p.ColorCode || p.ColorName || ''}</option>`
+      ).join('');
+
+      // เรนเดอร์การ์ดเริ่มต้น 1 ใบหลังแสดงหน้านี้
+      setTimeout(() => {
+        const box = document.getElementById('matReqItemsBox');
+        if (box && box.children.length === 0) addMatReqCard();
+      }, 0);
+
+      return `
+        <div class="glass-card item-card" style="padding:18px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:14px;">
+            <div class="section-title" style="margin:0;font-size:17px;">
+              <i data-lucide="package-minus" style="width:18px;"></i> ใบเบิกวัตถุดิบ (ฝ่ายผลิต)
+            </div>
+            <span class="badge doing">อ้างอิง PDRQ · คำนวณสีอัตโนมัติ</span>
+          </div>
+
+          <div class="pr-form-grid">
+            <div class="field">
+              <label>1. อ้างอิงใบสั่งผลิต (PDRQ)</label>
+              <select id="matReqWOSelect" onchange="onMatReqWOChange(this)">
+                <option value="">-- เลือกใบสั่งผลิต (เพื่อคำสั่งซื้อ / Stock) --</option>
+                ${woOpts}
+              </select>
+            </div>
+            <div class="field">
+              <label>วันที่เบิกวัตถุดิบ</label>
+              <input type="date" id="matReqDate" value="${today}">
+            </div>
+          </div>
+
+          <div id="matReqItemsBox" style="display:grid;gap:12px;margin:12px 0;"></div>
+
+          <button type="button" class="btn btn-sm"
+                  style="width:100%;border:1.5px dashed rgba(37,99,235,0.4);background:rgba(37,99,235,0.04);color:var(--blue);padding:10px;font-size:13.5px;margin-bottom:14px;"
+                  onclick="addMatReqCard()">
+            <i data-lucide="plus-circle" style="width:16px;"></i> รายการวัตถุดิบเพิ่ม
+          </button>
+
+          <div class="field">
+            <label>หมายเหตุถึงคลังวัตถุดิบ (ถ้ามี)</label>
+            <textarea id="matReqNote" rows="2" placeholder="เช่น ขอเบิกเผื่อขึ้นงานรอบบ่าย"></textarea>
+          </div>
+
+          <button type="button" class="btn btn-primary" style="width:100%;font-size:15px;padding:12px;"
+                  onclick="openMatReqSummaryModal()">
+            <i data-lucide="file-check" style="width:16px;"></i> สรุปใบเบิกวัตถุดิบ & พิมพ์ A4
+          </button>
+        </div>`;
+    }
+
+    function onMatReqWOChange(sel) {
+      // เมื่อเลือกใบสั่งผลิต อัปเดต datalist ให้แนะนำชิ้นส่วนในใบสั่งก่อน
+      const woId = sel.value;
+      const dl = document.getElementById('matReqPartsDataList');
+      if (!dl) return;
+
+      const wo = woId ? (state.workOrders || []).find(w => String(w.WOID) === String(woId)) : null;
+      let priorityCodes = new Set();
+      if (wo) {
+        try {
+          JSON.parse(wo.ItemsJSON || '[]').forEach(it => priorityCodes.add(String(it.code)));
+        } catch (e) {}
+      }
+
+      const sortedParts = [...(state.parts || [])].sort((a, b) => {
+        const aP = priorityCodes.has(String(a.PartCode)) ? 0 : 1;
+        const bP = priorityCodes.has(String(b.PartCode)) ? 0 : 1;
+        return aP - bP;
+      });
+
+      dl.innerHTML = sortedParts.map(p => {
+        const mark = priorityCodes.has(String(p.PartCode)) ? '[ในใบสั่ง] ' : '';
+        return `<option value="${p.PartCode}">${mark}${p.PartName || ''} · ${p.ColorCode || p.ColorName || ''}</option>`;
+      }).join('');
+    }
+
+    function addMatReqCard() {
+      const box = document.getElementById('matReqItemsBox');
+      if (!box) return;
+      const idx = box.querySelectorAll('.mat-req-card').length + 1;
+      const cardId = `mrc_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+
+      const div = document.createElement('div');
+      div.className = 'mat-req-card';
+      div.id = cardId;
+      div.style.cssText = 'background:rgba(255,255,255,0.82);border:1px solid rgba(0,0,0,0.09);border-radius:16px;padding:14px;';
+      div.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+          <b style="font-size:13.5px;color:var(--blue);">รายการที่ <span class="mrc-no">${idx}</span></b>
+          <button type="button" class="btn btn-sm" style="color:var(--red);padding:2px 8px;font-size:11px;"
+                  onclick="this.closest('.mat-req-card').remove();renumberMatReqCards();">✕ ลบ</button>
+        </div>
+
+        <div class="field">
+          <label>ชิ้นส่วนที่ผลิต (ดึงจาก Part)</label>
+          <input type="text" class="mrc-part-code" list="matReqPartsDataList"
+                 placeholder="พิมพ์หรือเลือกรหัสชิ้นส่วน..."
+                 oninput="onMatReqPartChange('${cardId}', this.value)"
+                 onchange="onMatReqPartChange('${cardId}', this.value)">
+          <div class="mrc-part-info" style="font-size:11.5px;color:var(--muted);margin-top:3px;">-</div>
+        </div>
+
+        <input type="hidden" class="mrc-part-name" value="">
+        <input type="hidden" class="mrc-color-label" value="ColorCodeName">
+        <input type="hidden" class="mrc-color-pct" value="0">
+
+        <div class="gantt-wrap" style="border-radius:12px;box-shadow:none;">
+          <table class="gantt-table" style="min-width:100%;">
+            <thead>
+              <tr style="background:rgba(241,245,249,0.9);">
+                <th style="text-align:left;padding:8px 10px;">วัตถุดิบ</th>
+                <th style="width:160px;text-align:right;padding:8px 10px;">ปริมาณ</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td style="text-align:left;padding:8px 10px;font-weight:600;">เม็ดพลาสติก</td>
+                <td style="padding:6px 10px;">
+                  <div style="display:flex;align-items:center;gap:6px;justify-content:flex-end;">
+                    <input type="number" class="mrc-plastic-kg" min="0" step="0.01" placeholder="0"
+                           oninput="recalcMatReqColor('${cardId}')"
+                           style="width:96px;padding:6px 8px;text-align:right;font-weight:700;border-radius:8px;border:1px solid rgba(0,0,0,0.14);">
+                    <span style="font-size:12px;color:var(--muted);min-width:22px;text-align:left;">kg</span>
+                  </div>
+                </td>
+              </tr>
+              <tr>
+                <td style="text-align:left;padding:8px 10px;">
+                  <span class="mrc-color-disp" style="font-weight:600;color:var(--blue);">ColorCodeName</span>
+                  <span class="mrc-pct-disp" style="font-size:10.5px;color:var(--muted);margin-left:4px;"></span>
+                </td>
+                <td style="padding:6px 10px;">
+                  <div style="display:flex;align-items:center;gap:6px;justify-content:flex-end;">
+                    <input type="number" class="mrc-color-g" min="0" step="0.01" placeholder="0"
+                           style="width:96px;padding:6px 8px;text-align:right;font-weight:700;color:var(--blue);border-radius:8px;border:1px solid rgba(37,99,235,0.3);background:#f8fafc;">
+                    <span style="font-size:12px;color:var(--muted);min-width:22px;text-align:left;">g</span>
+                  </div>
+                </td>
+              </tr>
+              <tr>
+                <td style="text-align:left;padding:8px 10px;font-weight:600;">ผงกระจายสี (ผงลื่น)</td>
+                <td style="padding:6px 10px;">
+                  <div style="display:flex;align-items:center;gap:6px;justify-content:flex-end;">
+                    <input type="number" class="mrc-slip-g" min="0" step="0.01" placeholder="0"
+                           style="width:96px;padding:6px 8px;text-align:right;font-weight:700;border-radius:8px;border:1px solid rgba(0,0,0,0.14);">
+                    <span style="font-size:12px;color:var(--muted);min-width:22px;text-align:left;">g</span>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>`;
+      box.appendChild(div);
+      if (typeof lucide !== 'undefined') lucide.createIcons();
+    }
+
+    function renumberMatReqCards() {
+      document.querySelectorAll('#matReqItemsBox .mat-req-card').forEach((c, i) => {
+        const no = c.querySelector('.mrc-no');
+        if (no) no.textContent = i + 1;
+      });
+    }
+
+    function onMatReqPartChange(cardId, rawCode) {
+      const card = document.getElementById(cardId);
+      if (!card) return;
+      const key = String(rawCode || '').trim().toUpperCase();
+      const part = (state.parts || []).find(p => String(p.PartCode || '').trim().toUpperCase() === key);
+
+      const infoEl = card.querySelector('.mrc-part-info');
+      const nameHidden = card.querySelector('.mrc-part-name');
+      const colLabelHidden = card.querySelector('.mrc-color-label');
+      const colPctHidden = card.querySelector('.mrc-color-pct');
+      const colDisp = card.querySelector('.mrc-color-disp');
+      const pctDisp = card.querySelector('.mrc-pct-disp');
+
+      if (!part) {
+        if (infoEl) infoEl.innerHTML = key ? '<span style="color:var(--amber);">ไม่พบรหัสชิ้นส่วนนี้</span>' : '-';
+        if (nameHidden) nameHidden.value = '';
+        if (colLabelHidden) colLabelHidden.value = 'ColorCodeName';
+        if (colPctHidden) colPctHidden.value = '0';
+        if (colDisp) colDisp.textContent = 'ColorCodeName';
+        if (pctDisp) pctDisp.textContent = '';
+        return;
+      }
+
+      // ค้นหาสีใน state.colors เพื่อดึงสัดส่วน (%)
+      const colKey = String(part.ColorCode || '').trim().toUpperCase();
+      const colorObj = (state.colors || []).find(c =>
+        String(c.ColorCodeName || '').trim().toUpperCase() === colKey ||
+        String(c.ColorCode || '').trim().toUpperCase() === colKey
+      );
+
+      const colorDisplayName = (colorObj && colorObj.ColorCodeName)
+        ? `${colorObj.ColorCodeName} (${colorObj.ColorName || ''})`
+        : (part.ColorCode || part.ColorName || 'ไม่ระบุสี');
+      const ratioPct = colorObj ? Number(colorObj.RatioPercent || 0) : 0;
+
+      if (infoEl) infoEl.innerHTML = `<b>${part.PartName || '-'}</b> · สี: <span style="color:var(--blue);">${part.ColorName || part.ColorCode || '-'}</span>`;
+      if (nameHidden) nameHidden.value = part.PartName || '';
+      if (colLabelHidden) colLabelHidden.value = colorDisplayName;
+      if (colPctHidden) colPctHidden.value = String(ratioPct);
+      if (colDisp) colDisp.textContent = colorDisplayName;
+      if (pctDisp) pctDisp.textContent = ratioPct > 0 ? `(${ratioPct}%)` : '';
+
+      recalcMatReqColor(cardId);
+    }
+
+    // คำนวณสี (g) = เม็ดพลาสติก (kg) × 1000 × (RatioPercent / 100) — ช่องไม่ล็อก แก้ไขเองได้
+    function recalcMatReqColor(cardId) {
+      const card = document.getElementById(cardId);
+      if (!card) return;
+      const kg = Number(card.querySelector('.mrc-plastic-kg')?.value || 0);
+      const pct = Number(card.querySelector('.mrc-color-pct')?.value || 0);
+      const colorInput = card.querySelector('.mrc-color-g');
+      if (!colorInput) return;
+
+      if (kg > 0 && pct > 0) {
+        const grams = kg * 1000 * (pct / 100);
+        colorInput.value = Number(grams.toFixed(2));
+      } else if (kg <= 0) {
+        colorInput.value = '';
+      }
+    }
+
+    function openMatReqSummaryModal() {
+      const woSel = document.getElementById('matReqWOSelect');
+      const woId = woSel ? woSel.value : '';
+      const woOpt = woSel && woSel.options[woSel.selectedIndex];
+      const woSrc = woOpt ? (woOpt.dataset.src || '') : '';
+      const reqDate = document.getElementById('matReqDate')?.value || new Date().toISOString().slice(0, 10);
+      const note = document.getElementById('matReqNote')?.value || '-';
+
+      const items = Array.from(document.querySelectorAll('#matReqItemsBox .mat-req-card')).map((c, i) => ({
+        no: i + 1,
+        partCode: c.querySelector('.mrc-part-code')?.value.trim() || '-',
+        partName: c.querySelector('.mrc-part-name')?.value.trim() || '',
+        colorLabel: c.querySelector('.mrc-color-label')?.value.trim() || 'ColorCodeName',
+        colorPct: Number(c.querySelector('.mrc-color-pct')?.value || 0),
+        plasticKg: Number(c.querySelector('.mrc-plastic-kg')?.value || 0),
+        colorG: Number(c.querySelector('.mrc-color-g')?.value || 0),
+        slipG: Number(c.querySelector('.mrc-slip-g')?.value || 0)
+      })).filter(x => x.partCode !== '-' || x.plasticKg > 0 || x.colorG > 0 || x.slipG > 0);
+
+      if (items.length === 0) {
+        alert('กรุณากรอกข้อมูลชิ้นส่วนและปริมาณวัตถุดิบอย่างน้อย 1 รายการครับ');
+        return;
+      }
+
+      const sumKg = items.reduce((s, x) => s + x.plasticKg, 0);
+      const sumColorG = items.reduce((s, x) => s + x.colorG, 0);
+      const sumSlipG = items.reduce((s, x) => s + x.slipG, 0);
+
+      window._pendingMatReq = { woId: woId || '-', woSrc, reqDate, note, items, sumKg, sumColorG, sumSlipG };
+
+      openModal(`
+        <h3 style="margin-top:0;font-size:18px;">สรุปใบเบิกวัตถุดิบ</h3>
+        <div class="item-sub" style="margin-bottom:10px;">
+          อ้างอิง: <b>${woId || 'ไม่ระบุ'}</b> ${woSrc ? `(${woSrc})` : ''} · วันที่: <b>${reqDate}</b>
+        </div>
+        <div style="display:grid;gap:8px;max-height:260px;overflow-y:auto;margin-bottom:12px;">
+          ${items.map(it => `
+            <div style="background:rgba(241,245,249,0.85);border:1px solid rgba(0,0,0,0.06);border-radius:12px;padding:10px 12px;font-size:12.5px;">
+              <div style="font-weight:700;margin-bottom:4px;">${it.no}. ${it.partCode} ${it.partName ? '· ' + it.partName : ''}</div>
+              <div style="display:grid;grid-template-columns:1fr auto;gap:2px 10px;font-size:12px;">
+                <span>เม็ดพลาสติก</span><b>${it.plasticKg.toLocaleString()} kg</b>
+                <span style="color:var(--blue);">${it.colorLabel}</span><b style="color:var(--blue);">${it.colorG.toLocaleString()} g</b>
+                <span>ผงกระจายสี (ผงลื่น)</span><b>${it.slipG.toLocaleString()} g</b>
+              </div>
+            </div>`).join('')}
+        </div>
+
+        <div style="background:rgba(37,99,235,0.08);border:1px solid rgba(37,99,235,0.2);border-radius:12px;padding:10px 12px;margin-bottom:14px;font-size:12.5px;display:grid;gap:3px;">
+          <div style="display:flex;justify-content:space-between;"><span>รวมเม็ดพลาสติก</span><b>${sumKg.toLocaleString()} kg</b></div>
+          <div style="display:flex;justify-content:space-between;color:var(--blue);"><span>รวมสี</span><b>${sumColorG.toLocaleString()} g</b></div>
+          <div style="display:flex;justify-content:space-between;"><span>รวมผงกระจายสี (ผงลื่น)</span><b>${sumSlipG.toLocaleString()} g</b></div>
+        </div>
+
+        <button type="button" class="btn btn-primary" style="width:100%;font-size:15px;padding:12px;"
+                onclick="printMatReqPDF()">
+          <i data-lucide="printer" style="width:16px;"></i> พิมพ์ใบเบิกวัตถุดิบ (A4)
+        </button>`);
+    }
+
+    function printMatReqPDF() {
+      const data = window._pendingMatReq;
+      if (!data) return;
+
+      const blocksHtml = data.items.map(it => `
+        <div class="req-block">
+          <div class="req-head">
+            <b>${it.no}. ชิ้นส่วนที่ผลิต:</b> ${it.partCode} ${it.partName ? '— ' + it.partName : ''}
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th style="text-align:left;">วัตถุดิบ</th>
+                <th style="width:130px;text-align:right;">ปริมาณขอเบิก</th>
+                <th style="width:120px;text-align:center;">จ่ายจริง</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>เม็ดพลาสติก</td>
+                <td style="text-align:right;"><b>${it.plasticKg.toLocaleString()}</b> kg</td>
+                <td></td>
+              </tr>
+              <tr>
+                <td>${it.colorLabel}${it.colorPct > 0 ? ` (${it.colorPct}%)` : ''}</td>
+                <td style="text-align:right;"><b>${it.colorG.toLocaleString()}</b> g</td>
+                <td></td>
+              </tr>
+              <tr>
+                <td>ผงกระจายสี (ผงลื่น)</td>
+                <td style="text-align:right;"><b>${it.slipG.toLocaleString()}</b> g</td>
+                <td></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>`).join('');
+
+      const printWin = window.open('', '_blank', 'width=900,height=1000');
+      if (!printWin) { alert('กรุณาอนุญาต Pop-up เพื่อเปิดหน้าพิมพ์ใบเบิกครับ'); return; }
+
+      printWin.document.open();
+      printWin.document.write(`
+        <!DOCTYPE html><html lang="th"><head><meta charset="UTF-8">
+        <title>ใบเบิกวัตถุดิบ - ${data.woId}</title>
+        <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;600;700&display=swap" rel="stylesheet">
+        <style>
+          * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+          @page { size: A4 portrait; margin: 12mm; }
+          body { font-family: 'Noto Sans Thai', sans-serif; margin: 0; padding: 20px; background: #f3f4f6; color: #111827; }
+          .page { width: 210mm; min-height: 297mm; margin: 0 auto; padding: 15mm; background: #fff; box-shadow: 0 4px 18px rgba(0,0,0,0.08); }
+          .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #0f2a4a; padding-bottom: 10px; margin-bottom: 14px; }
+          .header h1 { font-size: 19px; margin: 0 0 2px; color: #0f2a4a; }
+          .req-block { margin-bottom: 12px; page-break-inside: avoid; }
+          .req-head { background: #eef2f7; border: 1px solid #cbd5e1; border-bottom: none; padding: 6px 10px; font-size: 12.5px; }
+          table { width: 100%; border-collapse: collapse; font-size: 12px; }
+          th { background: #0f2a4a; color: #fff; padding: 6px 8px; border: 1px solid #0f2a4a; }
+          td { border: 1px solid #cbd5e1; padding: 6px 8px; }
+          .sum-box { border: 1px solid #0f2a4a; background: #f8fafc; border-radius: 6px; padding: 10px 14px; margin: 14px 0; font-size: 12.5px; display: flex; justify-content: space-between; }
+          .note-box { border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px 12px; font-size: 12px; margin-bottom: 24px; min-height: 44px; }
+          .sig-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; text-align: center; font-size: 11.5px; }
+          .sig-box { border: 1px solid #cbd5e1; border-radius: 6px; padding: 12px 10px; }
+          .sig-line { border-bottom: 1px dashed #64748b; height: 42px; margin: 6px 14px 6px; }
+          .no-print { text-align: center; margin-bottom: 14px; }
+          .btn-p { background: #0f2a4a; color: #fff; border: none; padding: 9px 22px; border-radius: 999px; font-family: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+          @media print { body { background: #fff; padding: 0; } .page { box-shadow: none; width: auto; padding: 0; } .no-print { display: none; } }
+        </style></head><body>
+          <div class="no-print"><button class="btn-p" onclick="window.print()">สั่งพิมพ์ใบเบิกวัตถุดิบ / บันทึกเป็น PDF (A4)</button></div>
+          <div class="page">
+            <div class="header">
+              <div>
+                <h1>ใบเบิกวัตถุดิบ (ฝ่ายผลิต)</h1>
+                <div style="font-size:11.5px;color:#475569;">RAKDEE HOME MANAGEMENT SYSTEM (SmartOpsRH)</div>
+              </div>
+              <div style="text-align:right;font-size:12px;line-height:1.7;">
+                <div><b>อ้างอิงใบสั่งผลิต:</b> ${data.woId}</div>
+                <div><b>ที่มา:</b> ${data.woSrc || '-'}</div>
+                <div><b>วันที่เบิก:</b> ${data.reqDate}</div>
+              </div>
+            </div>
+
+            ${blocksHtml}
+
+            <div class="sum-box">
+              <span><b>รวมเม็ดพลาสติก:</b> ${data.sumKg.toLocaleString()} kg</span>
+              <span><b>รวมสี:</b> ${data.sumColorG.toLocaleString()} g</span>
+              <span><b>รวมผงกระจายสี (ผงลื่น):</b> ${data.sumSlipG.toLocaleString()} g</span>
+            </div>
+
+            <div class="note-box">
+              <b>หมายเหตุ:</b> ${data.note}
+            </div>
+
+            <div class="sig-grid">
+              <div class="sig-box">
+                <div><b>ผู้เบิก</b></div>
+                <div class="sig-line"></div>
+                <div>วันที่ ....../....../......</div>
+              </div>
+              <div class="sig-box">
+                <div><b>ผู้ตรวจสอบ</b></div>
+                <div class="sig-line"></div>
+                <div>วันที่ ....../....../......</div>
+              </div>
+              <div class="sig-box">
+                <div><b>ผู้จ่าย</b></div>
+                <div class="sig-line"></div>
+                <div>วันที่ ....../....../......</div>
+              </div>
+            </div>
+          </div>
+        </body></html>
+      `);
+      printWin.document.close();
+    }
+    
     initNav();
     refreshData();
 
