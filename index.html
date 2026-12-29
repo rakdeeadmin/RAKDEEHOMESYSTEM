@@ -10485,18 +10485,30 @@ function addMatReqCard() {
 
         <div class="section-title"><i data-lucide="list" style="width:16px;"></i> ทะเบียนเครื่องมือวัด (${filtered.length})</div>
         <div class="gantt-wrap" style="margin-bottom:20px;">
-          <table class="gantt-table" style="min-width:650px;">
+          <table class="gantt-table" style="min-width:850px;">
             <thead>
-              <tr><th>รหัสเครื่องมือวัด</th><th>ชื่อเครื่องมือวัด</th><th>สอบเทียบล่าสุด</th><th>ครบกำหนด</th><th>สถานะ</th></tr>
+              <tr>
+                <th>รหัสเครื่องมือวัด</th>
+                <th>ชื่อเครื่องมือวัด</th>
+                <th>Serial No.</th>
+                <th>ช่วงการใช้งาน</th>
+                <th>จุดใช้งาน</th>
+                <th>สอบเทียบล่าสุด</th>
+                <th>ครบกำหนด</th>
+                <th>สถานะ</th>
+              </tr>
             </thead>
             <tbody>
               ${filtered.length === 0
-                ? '<tr><td colspan="5" style="padding:20px;color:var(--muted);">ยังไม่มีเครื่องมือวัด กด "+ เพิ่ม → + เพิ่มเครื่องมือวัด" ได้เลยครับ</td></tr>'
+                ? '<tr><td colspan="8" style="padding:20px;color:var(--muted);">ยังไม่มีเครื่องมือวัด กด "+ เพิ่ม → + เพิ่มเครื่องมือวัด" ได้เลยครับ</td></tr>'
                 : filtered.map(i => {
                     const st = getInstrumentStatus(i);
                     return `<tr>
                       <td><b>${i.code}</b></td>
                       <td style="text-align:left;padding-left:10px;">${i.name}</td>
+                      <td>${i.serialNo || '-'}</td>
+                      <td>${i.range || '-'}</td>
+                      <td>${i.location || '-'}</td>
                       <td>${i.lastCal || '-'}</td>
                       <td>${i.nextDue || '-'}</td>
                       <td><span class="badge ${st.cls}">${st.label}</span></td>
@@ -10528,13 +10540,20 @@ function addMatReqCard() {
         </div>`;
     }
 
-    function openAddInstrumentModal() {
+function openAddInstrumentModal() {
       const today = new Date().toISOString().slice(0, 10);
       openModal(`
         <h3 style="margin-top:0;">+ เพิ่มเครื่องมือวัด</h3>
         <form onsubmit="submitAddInstrument(event)">
-          <div class="field"><label>รหัสเครื่องมือวัด</label><input name="code" required placeholder="เช่น CAL-001"></div>
+          <div class="pr-form-grid">
+            <div class="field"><label>รหัสเครื่องมือวัด</label><input name="code" required placeholder="เช่น CAL-001"></div>
+            <div class="field"><label>Serial No.</label><input name="serialNo" placeholder="เช่น SN-2026-001"></div>
+          </div>
           <div class="field"><label>ชื่อเครื่องมือวัด</label><input name="name" required placeholder="เช่น เวอร์เนียร์คาลิเปอร์ 150 mm"></div>
+          <div class="pr-form-grid">
+            <div class="field"><label>ช่วงการใช้งาน</label><input name="range" placeholder="เช่น 0 - 150 mm"></div>
+            <div class="field"><label>จุดใช้งาน</label><input name="location" placeholder="เช่น ห้อง QC / ไลน์ผลิต 1"></div>
+          </div>
           <div class="pr-form-grid">
             <div class="field"><label>วันที่สอบเทียบล่าสุด</label><input type="date" name="lastCal" value="${today}"></div>
             <div class="field"><label>ครบกำหนดสอบเทียบถัดไป</label><input type="date" name="nextDue"></div>
