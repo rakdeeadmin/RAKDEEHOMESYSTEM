@@ -2550,6 +2550,8 @@ subHtml = `
           view.innerHTML = renderInstrumentsView();
         } else if (state.activeTab === 'Measurement') {
           view.innerHTML = renderMeasurementView();
+        } else if (state.activeTab === 'Document') {
+          view.innerHTML = renderDocumentView();
         }else {
         view.innerHTML = `
           <div class="glass-card item-card" style="text-align:center;padding:36px 20px;">
@@ -10796,7 +10798,152 @@ function openAddInstrumentModal() {
       closeModal();
       renderView();
     }
-    
+    // ===== ฟังก์ชันกลาง: ดึงกล่องควบคุมเอกสาร (Doc No. | Rev. | Effective Date) ไปแปะหัวกระดาษ A4 =====
+    function getDocControlHeader(docCode) {
+      const docs = state.documents || [];
+      const d = docs.find(x => String(x.DocID || '').trim().toUpperCase() === String(docCode).trim().toUpperCase());
+      const rev = d && d.Rev !== undefined && d.Rev !== '' ? String(d.Rev).padStart(2, '0') : '00';
+      const eff = (d && d.EffectiveDate) ? d.EffectiveDate : '-';
+      return `
+        <div style="border:1px solid #0f2a4a;border-radius:4px;padding:4px 8px;font-size:10px;line-height:1.45;text-align:left;display:inline-block;background:#f8fafc;">
+          <div><b>Doc No.:</b> ${docCode}</div>
+          <div><b>Rev.:</b> ${rev}  |  <b>Eff. Date:</b> ${eff}</div>
+        </div>`;
+    }
+
+    // ===== หน้า Document: ทะเบียนควบคุมเอกสารกลาง (Document Master List) =====
+    function renderDocumentView() {
+      const docs = state.documents || [];
+      const catFilter = state.docCatFilter || 'all';
+      const cats = [
+        { k: 'all', lbl: 'ทั้งหมด' },
+        { k: 'QM',  lbl: 'QM คู่มือคุณภาพ' },
+        { k: 'QP',  lbl: 'QP ระเบียบปฏิบัติ' },
+        { k: 'WI',  lbl: 'WI วิธีปฏิบัติงาน' },
+        { k: 'FM',  lbl: 'FM แบบฟอร์ม' },
+        { k: 'EXT', lbl: 'EXT เอกสารภายนอก' }
+      ];
+
+      const cntActive = docs.filter(d => (d.Status || 'Active') === 'Active').length;
+      const cntDraft = docs.filter(d => d.Status === 'Draft').length;
+      const cntObs = docs.filter(d => d.Status === 'Obsolete').length;
+
+      const filtered = docs.filter(d => catFilter === 'all' || String(d.Category || '') === catFilter);
+
+      return `
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px;">
+          <div class="section-title" style="margin:0;font-size:17px;">
+            <i data-lucide="file-text" style="width:18px;"></i> ศูนย์ควบคุมเอกสาร (Document Control)
+          </div>
+          <button class="btn btn-primary btn-sm" onclick="openDocModal()">
+            <i data-lucide="plus" style="width:15px;"></i> เพิ่ม / ขึ้นทะเบียนเอกสาร
+          </button>
+        </div>
+
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:14px;">
+          <div class="glass-card kpi-card"><div class="kpi-label">เอกสารทั้งหมด</div><div class="kpi-value">${docs.length}</div></div>
+          <div class="glass-card kpi-card"><div class="kpi-label">ใช้งานอยู่ (Active)</div><div class="kpi-value text-green">${cntActive}</div></div>
+          <div class="glass-card kpi-card"><div class="kpi-label">รออนุมัติ (Draft)</div><div class="kpi-value text-amber">${cntDraft}</div></div>
+          <div class="glass-card kpi-card"><div class="kpi-label">ยกเลิก (Obsolete)</div><div class="kpi-value text-red">${cntObs}</div></div>
+        </div>
+
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;">
+          ${cats.map(c => `
+            <button class="btn btn-sm ${catFilter === c.k ? 'btn-primary' : ''}"
+                    onclick="state.docCatFilter='${c.k}';renderView();">${c.lbl}</button>
+          `).join('')}
+        </div>
+
+        <div class="gantt-wrap">
+          <table class="gantt-table" style="min-width:860px;">
+            <thead>
+              <tr>
+                <th>รหัสเอกสาร</th>
+                <th>ประเภท</th>
+                <th>แผนก</th>
+                <th style="text-align:left;padding-left:10px;">ชื่อเอกสาร</th>
+                <th>Rev.</th>
+                <th>วันที่บังคับใช้</th>
+                <th>สถานะ</th>
+                <th>ไฟล์</th>
+                <th>จัดการ</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${filtered.length === 0
+                ? '<tr><td colspan="9" style="padding:24px;color:var(--muted);">ยังไม่มีเอกสารในทะเบียน กด "+ เพิ่ม / ขึ้นทะเบียนเอกสาร" ได้เลยครับ</td></tr>'
+                : filtered.map(d => {
+                    const st = d.Status || 'Active';
+                    const stCls = st === 'Active' ? 'done' : (st === 'Draft' ? 'soon' : 'overdue');
+                    const escId = String(d.DocID || '').replace(/'/g, "\\'");
+                    return `<tr>
+                      <td><b>${d.DocID || '-'}</b></td>
+                      <td><span class="badge doing">${d.Category || '-'}</span></td>
+                      <td>${d.Dept || '-'}</td>
+                      <td style="text-align:left;padding-left:10px;">${d.Title || '-'}</td>
+                      <td><b>Rev.${String(d.Rev || '00').padStart(2, '0')}</b></td>
+                      <td>${d.EffectiveDate || '-'}</td>
+                      <td><span class="badge ${stCls}">${st}</span></td>
+                      <td>${d.FileURL ? `<a href="${d.FileURL}" target="_blank" class="btn btn-sm" style="padding:3px 8px;font-size:11px;">เปิดไฟล์</a>` : '-'}</td>
+                      <td><button class="btn btn-sm" style="padding:3px 10px;font-size:11px;" onclick="openDocModal('${escId}')">แก้ไข / ปรับ Rev.</button></td>
+                    </tr>`;
+                  }).join('')}
+            </tbody>
+          </table>
+        </div>`;
+    }
+
+    function openDocModal(docId = '') {
+      const existing = docId ? (state.documents || []).find(x => String(x.DocID) === String(docId)) : null;
+      const d = existing || { DocID: '', Title: '', Category: 'FM', Dept: 'PD', Rev: '00', EffectiveDate: new Date().toISOString().slice(0, 10), Status: 'Active', FileURL: '' };
+
+      openModal(`
+        <h3 style="margin-top:0;">${existing ? 'แก้ไขเอกสาร / ปรับ Revision' : 'ขึ้นทะเบียนเอกสารใหม่'}</h3>
+        <form onsubmit="submitDocForm(event)">
+          <div class="pr-form-grid">
+            <div class="field"><label>รหัสเอกสาร (DocID)</label><input name="DocID" value="${String(d.DocID || '').replace(/"/g, '"')}" required placeholder="เช่น FM-DL-01"></div>
+            <div class="field">
+              <label>ประเภทเอกสาร</label>
+              <select name="Category">
+                <option value="QM"  ${d.Category==='QM'?'selected':''}>QM - คู่มือคุณภาพ</option>
+                <option value="QP"  ${d.Category==='QP'?'selected':''}>QP - ระเบียบปฏิบัติงาน</option>
+                <option value="WI"  ${d.Category==='WI'?'selected':''}>WI - วิธีปฏิบัติงาน</option>
+                <option value="FM"  ${d.Category==='FM'?'selected':''}>FM - แบบฟอร์ม</option>
+                <option value="EXT" ${d.Category==='EXT'?'selected':''}>EXT - เอกสารภายนอก</option>
+              </select>
+            </div>
+          </div>
+          <div class="field"><label>ชื่อเอกสาร</label><input name="Title" value="${String(d.Title || '').replace(/"/g, '"')}" required placeholder="เช่น ใบเบิกสินค้าสำเร็จรูป"></div>
+          <div class="pr-form-grid">
+            <div class="field"><label>แผนก (Dept)</label><input name="Dept" value="${String(d.Dept || '').replace(/"/g, '"')}" placeholder="เช่น PD / AM / QC / DL"></div>
+            <div class="field"><label>Revision (Rev.)</label><input name="Rev" value="${String(d.Rev || '00').replace(/"/g, '"')}" placeholder="00"></div>
+          </div>
+          <div class="pr-form-grid">
+            <div class="field"><label>วันที่บังคับใช้</label><input type="date" name="EffectiveDate" value="${d.EffectiveDate || ''}"></div>
+            <div class="field">
+              <label>สถานะ</label>
+              <select name="Status">
+                <option value="Active"   ${(d.Status||'Active')==='Active'?'selected':''}>Active (ใช้งานอยู่)</option>
+                <option value="Draft"    ${d.Status==='Draft'?'selected':''}>Draft (รออนุมัติ)</option>
+                <option value="Obsolete" ${d.Status==='Obsolete'?'selected':''}>Obsolete (ยกเลิกใช้งาน)</option>
+              </select>
+            </div>
+          </div>
+          <div class="field"><label>ลิงก์ไฟล์ (Google Drive / Docs / Sheets, ถ้ามี)</label><input name="FileURL" value="${String(d.FileURL || '').replace(/"/g, '"')}" placeholder="https://drive.google.com/..."></div>
+          <button type="submit" class="btn btn-primary" style="width:100%;font-size:15px;padding:11px;">บันทึกทะเบียนเอกสาร</button>
+        </form>`);
+    }
+
+    function submitDocForm(e) {
+      e.preventDefault();
+      const data = Object.fromEntries(new FormData(e.target));
+      closeModal();
+      showLoader(true);
+      google.script.run
+        .withSuccessHandler(() => refreshData())
+        .withFailureHandler(err => { showLoader(false); alert('บันทึกไม่สำเร็จ: ' + err.message); })
+        .saveDocument(data);
+    }
     initNav();
     refreshData();
 
