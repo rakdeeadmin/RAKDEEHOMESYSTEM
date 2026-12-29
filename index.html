@@ -9224,6 +9224,14 @@ function applyScannedTagToCard(cardId, rawText) {
                   <button class="btn btn-primary btn-sm" style="width:100%;" onclick="openShipSlipPDF('${r.ReportID}')">
                     <i data-lucide="printer" style="width:15px;"></i> พิมพ์ใบเบิกสินค้าสำเร็จรูป (A4)
                   </button>
+                  <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                    <button class="btn btn-sm" style="width:100%;" onclick="openShipSlipPDF('${r.ReportID}')">
+                      <i data-lucide="printer" style="width:14px;"></i> พิมพ์ใบเบิก
+                    </button>
+                    <button class="btn btn-primary btn-sm" style="width:100%;" onclick="openCutOrderFromShipModal('${r.ReportID}')">
+                      <i data-lucide="check-square" style="width:14px;"></i> ตัดยอดส่งของ
+                    </button>
+                  </div>
                 </div>`;
             }).join('')}
           </div>
@@ -9983,6 +9991,102 @@ function applyScannedTagToCard(cardId, rawText) {
         </body></html>
       `);
       printWin.document.close();
+    }
+
+    // ===== ตัดยอดส่งของจากใบเบิกสินค้าสำเร็จรูป (เชื่อมเข้าคำสั่งซื้อจริง) =====
+    function openCutOrderFromShipModal(shipReportId) {
+      const r = (state.prodReports || []).find(x => String(x.ReportID) === String(shipReportId));
+      if (!r) { alert('ไม่พบข้อมูลใบเบิกครับ'); return; }
+
+      let p = {};
+      try { p = JSON.parse(r.ParamsJSON || '{}'); } catch (e) {}
+      const shipNo = p.shipNo || r.ReportID;
+      const shipQty = Number(r.GoodQty || 0);
+      const today = new Date().toISOString().slice(0, 10);
+
+      // ดึงเฉพาะคำสั่งซื้อที่ยังไม่เสร็จสิ้น / ไม่ถูกยกเลิก
+      const activeOrders = (state.orders || []).filter(o =>
+        o.Status !== 'เสร็จสิ้น' && o.Status !== 'ยกเลิก'
+      );
+
+      // พยายามเดา OrderID จาก LOT แรกในใบเบิก (ถ้ามี)
+      let guessedOrderId = '';
+      if (p.items && p.items.length > 0 && p.items[0].lots && p.items[0].lots.length > 0) {
+        const firstReadyId = p.items[0].lots[0].readyId;
+        const rdRow = (state.prodReports || []).find(x => String(x.ReportID) === String(firstReadyId));
+        if (rdRow) {
+          const pkRow = (state.prodReports || []).find(x => String(x.ReportID) === String(rdRow.PLNo));
+          if (pkRow) {
+            const fgRow = (state.prodReports || []).find(x => String(x.ReportID) === String(pkRow.PLNo));
+            if (fgRow && fgRow.PLNo) {
+              const wo = (state.workOrders || []).find(w => String(w.WOID) === String(fgRow.PLNo));
+              if (wo && wo.OrderID) guessedOrderId = wo.OrderID;
+            }
+          }
+        }
+      }
+
+      const opts = activeOrders.map(o => {
+        const rem = Math.max(0, Number(o.TotalQty || 0) - Number(o.DeliveredQty || 0));
+        const selected = o.OrderID === guessedOrderId ? 'selected' : '';
+        return `<option value="${o.OrderID}" data-rem="${rem}" ${selected}>${o.OrderID} · ${o.Customer || '-'} (ค้างส่ง ${rem.toLocaleString()} ชิ้น)</option>`;
+      }).join('');
+
+      openModal(`
+        <h3 style="margin-top:0;font-size:18px;">ตัดยอดส่งของเข้าคำสั่งซื้อ</h3>
+        <div class="item-sub" style="margin-bottom:12px;">
+          อ้างอิงใบเบิก: <b>${shipNo}</b> (ยอดในใบเบิก: <b>${shipQty.toLocaleString()}</b> ชิ้น)
+        </div>
+        <form onsubmit="submitCutOrderFromShip(event, '${shipNo}')">
+          <div class="field">
+            <label>เลือกคำสั่งซื้อ (Order)</label>
+            <select name="OrderID" required>
+              <option value="">-- เลือกคำสั่งซื้อที่จะตัดยอด --</option>
+              ${opts || '<option value="" disabled>ไม่มีคำสั่งซื้อที่ค้างส่ง</option>'}
+            </select>
+          </div>
+          <div class="pr-form-grid">
+            <div class="field">
+              <label>จำนวนที่ส่งรอบนี้ (ชิ้น)</label>
+              <input name="DeliveredQty" type="number" min="1" value="${shipQty}" required>
+            </div>
+            <div class="field">
+              <label>วันที่ส่งของ</label>
+              <input name="DeliveryDate" type="date" value="${today}" required>
+            </div>
+          </div>
+          <div class="field">
+            <label>ลิงก์ไฟล์ใบส่งสินค้า (Google Drive, ถ้ามี)</label>
+            <input name="FileURL" placeholder="https://drive.google.com/...">
+          </div>
+          <div class="field">
+            <label>หมายเหตุ</label>
+            <input name="Note" value="ตัดยอดจากใบเบิก ${shipNo}">
+          </div>
+          <button type="submit" class="btn btn-primary pr-btn-full" style="width:100%;font-size:15px;padding:12px;">
+            <i data-lucide="check-circle" style="width:16px;"></i> ยืนยันตัดยอดส่งของ
+          </button>
+        </form>`);
+    }
+
+    function submitCutOrderFromShip(e, shipNo) {
+      e.preventDefault();
+      const data = Object.fromEntries(new FormData(e.target));
+      if (!data.OrderID) { alert('กรุณาเลือกคำสั่งซื้อครับ'); return; }
+      if (Number(data.DeliveredQty || 0) <= 0) { alert('กรุณาระบุจำนวนที่ส่งให้ถูกต้องครับ'); return; }
+
+      closeModal();
+      showLoader(true);
+      google.script.run
+        .withSuccessHandler(() => {
+          alert(`ตัดยอดส่งของเข้า ${data.OrderID} สำเร็จ!\n(จำนวน ${Number(data.DeliveredQty).toLocaleString()} ชิ้น)`);
+          refreshData();
+        })
+        .withFailureHandler(err => {
+          showLoader(false);
+          alert('ตัดยอดไม่สำเร็จ: ' + err.message);
+        })
+        .recordDelivery(data);
     }
     
     initNav();
