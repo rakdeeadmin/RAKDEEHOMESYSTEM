@@ -10486,7 +10486,7 @@ function addMatReqCard() {
 
         <div class="section-title"><i data-lucide="list" style="width:16px;"></i> ทะเบียนเครื่องมือวัด (${filtered.length})</div>
         <div class="gantt-wrap" style="margin-bottom:20px;">
-          <table class="gantt-table" style="min-width:850px;">
+          <table class="gantt-table" style="min-width:920px;">
             <thead>
               <tr>
                 <th>รหัสเครื่องมือวัด</th>
@@ -10497,13 +10497,15 @@ function addMatReqCard() {
                 <th>สอบเทียบล่าสุด</th>
                 <th>ครบกำหนด</th>
                 <th>สถานะ</th>
+                <th style="width:90px;">จัดการ</th>
               </tr>
             </thead>
             <tbody>
               ${filtered.length === 0
-                ? '<tr><td colspan="8" style="padding:20px;color:var(--muted);">ยังไม่มีเครื่องมือวัด กด "+ เพิ่ม → + เพิ่มเครื่องมือวัด" ได้เลยครับ</td></tr>'
+                ? '<tr><td colspan="9" style="padding:20px;color:var(--muted);">ยังไม่มีเครื่องมือวัด กด "+ เพิ่ม → + เพิ่มเครื่องมือวัด" ได้เลยครับ</td></tr>'
                 : filtered.map(i => {
                     const st = getInstrumentStatus(i);
+                    const escCode = String(i.code || '').replace(/'/g, "\\'");
                     return `<tr>
                       <td><b>${i.code}</b></td>
                       <td style="text-align:left;padding-left:10px;">${i.name}</td>
@@ -10513,6 +10515,12 @@ function addMatReqCard() {
                       <td>${i.lastCal || '-'}</td>
                       <td>${i.nextDue || '-'}</td>
                       <td><span class="badge ${st.cls}">${st.label}</span></td>
+                      <td>
+                        <button class="btn btn-sm" style="padding:4px 10px;font-size:12px;"
+                                onclick="openEditInstrumentModal('${escCode}')">
+                          แก้ไข
+                        </button>
+                      </td>
                     </tr>`;
                   }).join('')}
             </tbody>
@@ -10599,7 +10607,62 @@ function openAddInstrumentModal() {
           <button type="submit" class="btn btn-primary" style="width:100%;">บันทึกการสอบเทียบ</button>
         </form>`);
     }
+    
+    function openEditInstrumentModal(code) {
+      const inst = (state.instruments || []).find(i => String(i.code) === String(code));
+      if (!inst) { alert('ไม่พบข้อมูลเครื่องมือวัดครับ'); return; }
+      const escCode = String(inst.code || '').replace(/'/g, "\\'");
 
+      openModal(`
+        <h3 style="margin-top:0;">แก้ไขเครื่องมือวัด</h3>
+        <form onsubmit="submitEditInstrument(event, '${escCode}')">
+          <div class="pr-form-grid">
+            <div class="field"><label>รหัสเครื่องมือวัด</label><input name="code" value="${String(inst.code || '').replace(/"/g, '"')}" required></div>
+            <div class="field"><label>Serial No.</label><input name="serialNo" value="${String(inst.serialNo || '').replace(/"/g, '"')}"></div>
+          </div>
+          <div class="field"><label>ชื่อเครื่องมือวัด</label><input name="name" value="${String(inst.name || '').replace(/"/g, '"')}" required></div>
+          <div class="pr-form-grid">
+            <div class="field"><label>ช่วงการใช้งาน</label><input name="range" value="${String(inst.range || '').replace(/"/g, '"')}"></div>
+            <div class="field"><label>จุดใช้งาน</label><input name="location" value="${String(inst.location || '').replace(/"/g, '"')}"></div>
+          </div>
+          <div class="pr-form-grid">
+            <div class="field"><label>วันที่สอบเทียบล่าสุด</label><input type="date" name="lastCal" value="${inst.lastCal || ''}"></div>
+            <div class="field"><label>ครบกำหนดสอบเทียบถัดไป</label><input type="date" name="nextDue" value="${inst.nextDue || ''}"></div>
+          </div>
+          <div class="field">
+            <label>สถานะการใช้งาน</label>
+            <select name="status">
+              <option value="ใช้งานปกติ" ${inst.status==='ใช้งานปกติ'?'selected':''}>ใช้งานปกติ</option>
+              <option value="ไม่พร้อมใช้งาน" ${inst.status==='ไม่พร้อมใช้งาน'?'selected':''}>ไม่พร้อมใช้งาน</option>
+              <option value="ยกเลิกใช้งานแล้ว" ${inst.status==='ยกเลิกใช้งานแล้ว'?'selected':''}>ยกเลิกใช้งานแล้ว</option>
+            </select>
+          </div>
+          <div style="display:flex;gap:8px;margin-top:8px;">
+            <button type="button" class="btn" style="color:var(--red);" onclick="deleteInstrument('${escCode}')">ลบ</button>
+            <button type="submit" class="btn btn-primary" style="flex:1;">บันทึกการแก้ไข</button>
+          </div>
+        </form>`);
+    }
+
+    function submitEditInstrument(e, oldCode) {
+      e.preventDefault();
+      const d = Object.fromEntries(new FormData(e.target));
+      const idx = (state.instruments || []).findIndex(i => String(i.code) === String(oldCode));
+      if (idx === -1) return;
+      state.instruments[idx] = d;
+      localStorage.setItem('rh_instruments', JSON.stringify(state.instruments));
+      closeModal();
+      renderView();
+    }
+
+    function deleteInstrument(code) {
+      if (!confirm(`ต้องการลบเครื่องมือวัด "${code}" ใช่หรือไม่?`)) return;
+      state.instruments = (state.instruments || []).filter(i => String(i.code) !== String(code));
+      localStorage.setItem('rh_instruments', JSON.stringify(state.instruments));
+      closeModal();
+      renderView();
+    }
+    
     function submitAddCalLog(e) {
       e.preventDefault();
       const d = Object.fromEntries(new FormData(e.target));
