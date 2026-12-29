@@ -9500,7 +9500,7 @@ function applyScannedTagToCard(cardId, rawText) {
           th { background: #0f2a4a; color: #fff; padding: 7px 6px; border: 1px solid #0f2a4a; }
           td { border: 1px solid #cbd5e1; padding: 7px 8px; vertical-align: middle; }
           .box-head th { background: #b45309; border-color: #b45309; }
-          .sig-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; text-align: center; font-size: 11.5px; margin-top: 28px; }
+          .sig-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; text-align: center; font-size: 11.5px; margin-top: 28px; }
           .sig-box { border: 1px solid #cbd5e1; border-radius: 6px; padding: 12px 10px; }
           .sig-line { border-bottom: 1px dashed #64748b; height: 40px; margin: 6px 14px 6px; }
           .no-print { text-align: center; margin-bottom: 14px; }
@@ -9535,7 +9535,7 @@ function applyScannedTagToCard(cardId, rawText) {
               <tbody>${itemRows}</tbody>
             </table>
 
-            <h2>2. รายการบรรจุภัณฑ์ (ลังกระดาษ รหัส A0...) สำหรับตัด Stock</h2>
+            <h2>2. รายการบรรจุภัณฑ์ (ลังกระดาษ)</h2>
             <table>
               <thead class="box-head">
                 <tr>
@@ -9547,7 +9547,7 @@ function applyScannedTagToCard(cardId, rawText) {
                 </tr>
               </thead>
               <tbody>
-                ${boxRows || '<tr><td colspan="5" style="text-align:center;color:#64748b;">ไม่มีรายการลังกระดาษ (A0...) ในใบเบิกนี้</td></tr>'}
+                ${boxRows || '<tr><td colspan="5" style="text-align:center;color:#64748b;">ไม่มีรายการลังกระดาษในใบเบิกนี้</td></tr>'}
               </tbody>
             </table>
 
@@ -9556,7 +9556,6 @@ function applyScannedTagToCard(cardId, rawText) {
             <div class="sig-grid">
               <div class="sig-box"><b>ผู้ขอเบิก (ฝ่ายจัดส่ง)</b><div class="sig-line"></div><div>${r.Operator || '................................'}</div></div>
               <div class="sig-box"><b>ผู้จ่ายสินค้า (ฝ่ายประกอบ)</b><div class="sig-line"></div><div>วันที่ ....../....../......</div></div>
-              <div class="sig-box"><b>ผู้ตัด Stock บรรจุภัณฑ์</b><div class="sig-line"></div><div>วันที่ ....../....../......</div></div>
             </div>
           </div>
         </body></html>
