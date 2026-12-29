@@ -9221,9 +9221,6 @@ function applyScannedTagToCard(cardId, rawText) {
                     <span>วันที่: <b>${r.ProdDate || '-'}</b></span>
                     <span>ผู้เบิก: <b>${r.Operator || '-'}</b></span>
                   </div>
-                  <button class="btn btn-primary btn-sm" style="width:100%;" onclick="openShipSlipPDF('${r.ReportID}')">
-                    <i data-lucide="printer" style="width:15px;"></i> พิมพ์ใบเบิกสินค้าสำเร็จรูป (A4)
-                  </button>
                   <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
                     <button class="btn btn-sm" style="width:100%;" onclick="openShipSlipPDF('${r.ReportID}')">
                       <i data-lucide="printer" style="width:14px;"></i> พิมพ์ใบเบิก
@@ -9994,6 +9991,7 @@ function applyScannedTagToCard(cardId, rawText) {
     }
 
     // ===== ตัดยอดส่งของจากใบเบิกสินค้าสำเร็จรูป (เชื่อมเข้าคำสั่งซื้อจริง) =====
+// ===== ตัดยอดส่งของจากใบเบิก (ติ๊กเลือกรายการ + แก้ไขจำนวนส่งจริงได้) =====
     function openCutOrderFromShipModal(shipReportId) {
       const r = (state.prodReports || []).find(x => String(x.ReportID) === String(shipReportId));
       if (!r) { alert('ไม่พบข้อมูลใบเบิกครับ'); return; }
@@ -10001,7 +9999,7 @@ function applyScannedTagToCard(cardId, rawText) {
       let p = {};
       try { p = JSON.parse(r.ParamsJSON || '{}'); } catch (e) {}
       const shipNo = p.shipNo || r.ReportID;
-      const shipQty = Number(r.GoodQty || 0);
+      const items = p.items || [];
       const today = new Date().toISOString().slice(0, 10);
 
       // ดึงเฉพาะคำสั่งซื้อที่ยังไม่เสร็จสิ้น / ไม่ถูกยกเลิก
@@ -10011,8 +10009,8 @@ function applyScannedTagToCard(cardId, rawText) {
 
       // พยายามเดา OrderID จาก LOT แรกในใบเบิก (ถ้ามี)
       let guessedOrderId = '';
-      if (p.items && p.items.length > 0 && p.items[0].lots && p.items[0].lots.length > 0) {
-        const firstReadyId = p.items[0].lots[0].readyId;
+      if (items.length > 0 && items[0].lots && items[0].lots.length > 0) {
+        const firstReadyId = items[0].lots[0].readyId;
         const rdRow = (state.prodReports || []).find(x => String(x.ReportID) === String(firstReadyId));
         if (rdRow) {
           const pkRow = (state.prodReports || []).find(x => String(x.ReportID) === String(rdRow.PLNo));
@@ -10032,36 +10030,73 @@ function applyScannedTagToCard(cardId, rawText) {
         return `<option value="${o.OrderID}" data-rem="${rem}" ${selected}>${o.OrderID} · ${o.Customer || '-'} (ค้างส่ง ${rem.toLocaleString()} ชิ้น)</option>`;
       }).join('');
 
+      // สร้างรายการติ๊กเลือกสินค้าในใบเบิก
+      const itemCheckHtml = items.length === 0
+        ? `<div class="item-sub" style="text-align:center;">ไม่พบรายการย่อยในใบเบิก</div>`
+        : items.map((it, idx) => {
+            const maxQ = Number(it.totalQty || 0);
+            return `
+              <div class="cut-item-card" style="background:rgba(241,245,249,0.85);border:1px solid rgba(0,0,0,0.06);border-radius:12px;padding:10px 12px;">
+                <label style="display:flex;align-items:center;gap:10px;margin:0;cursor:pointer;">
+                  <input type="checkbox" class="cut-item-chk" checked
+                         data-code="${it.code || ''}"
+                         data-name="${String(it.name || '').replace(/"/g, '"')}"
+                         onchange="onCutItemCheckChange(this)"
+                         style="width:18px;height:18px;flex-shrink:0;">
+                  <div style="flex:1;line-height:1.35;">
+                    <div style="font-size:13.5px;font-weight:700;color:#0f172a;">${idx + 1}. ${it.code || '-'}</div>
+                    <div style="font-size:12px;color:var(--muted);">${it.name || '-'} (ในใบเบิก: <b>${maxQ.toLocaleString()}</b> ชิ้น)</div>
+                  </div>
+                </label>
+                <div class="cut-item-qty-wrap" style="margin-top:8px;padding-top:8px;border-top:1px dashed rgba(0,0,0,0.1);display:flex;align-items:center;gap:8px;">
+                  <span style="font-size:12px;font-weight:600;white-space:nowrap;">จำนวนที่ส่งจริง</span>
+                  <input type="number" class="cut-item-qty" min="1" max="${maxQ}" value="${maxQ}"
+                         oninput="recalcCutTotalQty()"
+                         style="flex:1;padding:6px 10px;text-align:center;font-size:14px;font-weight:700;border-radius:8px;border:1px solid rgba(5,150,105,0.35);background:#fff;">
+                  <span style="font-size:12px;color:var(--muted);">ชิ้น</span>
+                </div>
+              </div>`;
+          }).join('');
+
+      const initSum = items.reduce((s, it) => s + Number(it.totalQty || 0), 0);
+
       openModal(`
         <h3 style="margin-top:0;font-size:18px;">ตัดยอดส่งของเข้าคำสั่งซื้อ</h3>
         <div class="item-sub" style="margin-bottom:12px;">
-          อ้างอิงใบเบิก: <b>${shipNo}</b> (ยอดในใบเบิก: <b>${shipQty.toLocaleString()}</b> ชิ้น)
+          อ้างอิงใบเบิก: <b>${shipNo}</b> (ติ๊กเลือกเฉพาะรายการที่ส่งรอบนี้)
         </div>
         <form onsubmit="submitCutOrderFromShip(event, '${shipNo}')">
           <div class="field">
-            <label>เลือกคำสั่งซื้อ (Order)</label>
+            <label>1. เลือกคำสั่งซื้อ (Order)</label>
             <select name="OrderID" required>
               <option value="">-- เลือกคำสั่งซื้อที่จะตัดยอด --</option>
               ${opts || '<option value="" disabled>ไม่มีคำสั่งซื้อที่ค้างส่ง</option>'}
             </select>
           </div>
-          <div class="pr-form-grid">
-            <div class="field">
-              <label>จำนวนที่ส่งรอบนี้ (ชิ้น)</label>
-              <input name="DeliveredQty" type="number" min="1" value="${shipQty}" required>
+
+          <div class="field">
+            <label>2. เลือกรายการสินค้าในใบเบิก (แก้ไขจำนวนได้)</label>
+            <div style="display:grid;gap:8px;max-height:220px;overflow-y:auto;">
+              ${itemCheckHtml}
             </div>
-            <div class="field">
-              <label>วันที่ส่งของ</label>
-              <input name="DeliveryDate" type="date" value="${today}" required>
-            </div>
+          </div>
+
+          <div style="background:rgba(5,150,105,0.08);border:1px solid rgba(5,150,105,0.25);border-radius:12px;padding:10px 12px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;font-size:13px;">
+            <span>รวมจำนวนที่ตัดยอดรอบนี้</span>
+            <b id="cutTotalQtyDisp" style="font-size:16px;color:var(--green);">${initSum.toLocaleString()} ชิ้น</b>
+          </div>
+
+          <div class="field">
+            <label>วันที่ส่งของ</label>
+            <input name="DeliveryDate" type="date" value="${today}" required>
           </div>
           <div class="field">
             <label>ลิงก์ไฟล์ใบส่งสินค้า (Google Drive, ถ้ามี)</label>
             <input name="FileURL" placeholder="https://drive.google.com/...">
           </div>
           <div class="field">
-            <label>หมายเหตุ</label>
-            <input name="Note" value="ตัดยอดจากใบเบิก ${shipNo}">
+            <label>หมายเหตุเพิ่มเติม</label>
+            <input name="Note" placeholder="เช่น ส่งไม่ครบ รอส่งรอบถัดไป">
           </div>
           <button type="submit" class="btn btn-primary pr-btn-full" style="width:100%;font-size:15px;padding:12px;">
             <i data-lucide="check-circle" style="width:16px;"></i> ยืนยันตัดยอดส่งของ
@@ -10069,24 +10104,76 @@ function applyScannedTagToCard(cardId, rawText) {
         </form>`);
     }
 
+    function onCutItemCheckChange(chk) {
+      const card = chk.closest('.cut-item-card');
+      const wrap = card ? card.querySelector('.cut-item-qty-wrap') : null;
+      if (wrap) wrap.style.display = chk.checked ? 'flex' : 'none';
+      recalcCutTotalQty();
+    }
+
+    function recalcCutTotalQty() {
+      let sum = 0;
+      document.querySelectorAll('.cut-item-card').forEach(card => {
+        const chk = card.querySelector('.cut-item-chk');
+        const qtyEl = card.querySelector('.cut-item-qty');
+        if (chk && chk.checked && qtyEl) {
+          sum += Number(qtyEl.value || 0);
+        }
+      });
+      const disp = document.getElementById('cutTotalQtyDisp');
+      if (disp) disp.textContent = `${sum.toLocaleString()} ชิ้น`;
+    }
+
     function submitCutOrderFromShip(e, shipNo) {
       e.preventDefault();
-      const data = Object.fromEntries(new FormData(e.target));
-      if (!data.OrderID) { alert('กรุณาเลือกคำสั่งซื้อครับ'); return; }
-      if (Number(data.DeliveredQty || 0) <= 0) { alert('กรุณาระบุจำนวนที่ส่งให้ถูกต้องครับ'); return; }
+      const fd = new FormData(e.target);
+      const orderId = fd.get('OrderID');
+      if (!orderId) { alert('กรุณาเลือกคำสั่งซื้อครับ'); return; }
+
+      const selectedDetails = [];
+      let totalQty = 0;
+      document.querySelectorAll('.cut-item-card').forEach(card => {
+        const chk = card.querySelector('.cut-item-chk');
+        const qtyEl = card.querySelector('.cut-item-qty');
+        if (chk && chk.checked && qtyEl) {
+          const q = Number(qtyEl.value || 0);
+          if (q > 0) {
+            totalQty += q;
+            selectedDetails.push(`${chk.dataset.code}: ${q.toLocaleString()}`);
+          }
+        }
+      });
+
+      if (totalQty <= 0) {
+        alert('กรุณาติ๊กเลือกสินค้าและระบุจำนวนที่ส่งอย่างน้อย 1 ชิ้นครับ');
+        return;
+      }
+
+      const customNote = (fd.get('Note') || '').trim();
+      const noteText = [
+        `ใบเบิก ${shipNo}`,
+        selectedDetails.length ? `(${selectedDetails.join(', ')})` : '',
+        customNote
+      ].filter(Boolean).join(' ');
 
       closeModal();
       showLoader(true);
       google.script.run
         .withSuccessHandler(() => {
-          alert(`ตัดยอดส่งของเข้า ${data.OrderID} สำเร็จ!\n(จำนวน ${Number(data.DeliveredQty).toLocaleString()} ชิ้น)`);
+          alert(`ตัดยอดส่งของเข้า ${orderId} สำเร็จ!\n(จำนวน ${totalQty.toLocaleString()} ชิ้น)`);
           refreshData();
         })
         .withFailureHandler(err => {
           showLoader(false);
           alert('ตัดยอดไม่สำเร็จ: ' + err.message);
         })
-        .recordDelivery(data);
+        .recordDelivery({
+          OrderID: orderId,
+          DeliveredQty: totalQty,
+          DeliveryDate: fd.get('DeliveryDate'),
+          FileURL: fd.get('FileURL') || '',
+          Note: noteText
+        });
     }
     
     initNav();
