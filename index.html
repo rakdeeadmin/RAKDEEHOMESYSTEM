@@ -4168,6 +4168,7 @@ function openEditBOMModal(bomId) {
           if (last) {
             last.querySelector('.pe-code').value = item.code;
             last.querySelector('.pe-qty').value = item.qty;
+            updateProdEquipInfo(last.querySelector('.pe-code'));
           }
         });
       } catch (e) {}
@@ -4266,17 +4267,55 @@ function addProdPartRow() {
       infoEl.innerHTML = `${partsText || '-'} <span style="color:var(--blue);font-weight:600;">(${part.WeightG || 0}g)</span>`;
     }
 
-    function addProdEquipRow() {
+function addProdEquipRow() {
       const box = document.getElementById('prodEquipBox');
-      const opts = state.equipments.map(e => `<option value="${e.EquipCode}">${e.EquipCode} - ${e.EquipName}</option>`).join('');
+      if (!box) return;
+
+      // สร้าง datalist รวมรหัส+ชื่ออุปกรณ์ ไว้ครั้งเดียว (ใช้ร่วมกันทุกแถว)
+      let dl = document.getElementById('prodEquipDataList');
+      if (!dl) {
+        dl = document.createElement('datalist');
+        dl.id = 'prodEquipDataList';
+        document.body.appendChild(dl);
+      }
+      dl.innerHTML = state.equipments.map(e =>
+        `<option value="${e.EquipCode}">${e.EquipName || ''}</option>`
+      ).join('');
+
       const row = document.createElement('div');
       row.className = 'prod-equip-row';
-      row.style.cssText = 'display:flex;gap:6px;align-items:center;';
+      row.style.cssText = 'display:flex;flex-direction:column;gap:4px;padding:8px 10px;background:rgba(255,255,255,0.55);border:1px solid rgba(0,0,0,0.06);border-radius:14px;';
       row.innerHTML = `
-        <select class="pe-code" style="flex:1;">${opts}</select>
-        <input type="number" class="pe-qty" value="1" min="1" style="width:68px;">
-        <button type="button" class="btn btn-sm" style="color:var(--red);padding:6px 8px;" onclick="this.parentElement.remove();">✕</button>`;
+        <div style="display:flex;gap:6px;align-items:center;">
+          <input type="text" class="pe-code" list="prodEquipDataList" placeholder="พิมพ์รหัส หรือชื่ออุปกรณ์..." style="flex:1;"
+                 oninput="updateProdEquipInfo(this)"
+                 onchange="updateProdEquipInfo(this)">
+          <input type="number" class="pe-qty" value="1" min="1" style="width:68px;text-align:center;">
+          <button type="button" class="btn btn-sm" style="color:var(--red);padding:6px 8px;" onclick="this.closest('.prod-equip-row').remove();">✕</button>
+        </div>
+        <div class="pe-info" style="font-size:11px;color:var(--muted);padding-left:4px;line-height:1.4;">-</div>`;
       box.appendChild(row);
+    }
+
+    function updateProdEquipInfo(inputEl) {
+      const row = inputEl.closest('.prod-equip-row');
+      const infoEl = row ? row.querySelector('.pe-info') : null;
+      if (!infoEl) return;
+      const val = String(inputEl.value || '').trim().toUpperCase();
+      if (!val) {
+        infoEl.innerHTML = '-';
+        return;
+      }
+      const equip = state.equipments.find(e =>
+        String(e.EquipCode || '').trim().toUpperCase() === val ||
+        String(e.EquipName || '').trim().toUpperCase() === val
+      );
+      if (equip) {
+        // กรณีผู้ใช้พิมพ์ชื่อตรง ๆ ให้แสดงทั้งรหัสและชื่อ
+        infoEl.innerHTML = `<span style="color:var(--blue);font-weight:600;">${equip.EquipCode}</span> · ${equip.EquipName || '-'}`;
+      } else {
+        infoEl.innerHTML = '<span style="color:var(--amber);">ไม่พบรหัสอุปกรณ์นี้</span>';
+      }
     }
 
     function recalcProdSummary() {
