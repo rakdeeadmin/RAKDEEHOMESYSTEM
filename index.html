@@ -3309,7 +3309,7 @@ let pmSelectedFiles = [];
             font-weight: 600;
             cursor: pointer;
           }
-          @media print {
+          @media print { thead { display: table-header-group; } tfoot { display: table-footer-group; } tr { page-break-inside: avoid; break-inside: avoid; }
             body { background: #fff; padding: 0; }
             .page { box-shadow: none; width: auto; min-height: auto; padding: 12mm; }
             .no-print { display: none; }
@@ -4574,7 +4574,7 @@ function addProdEquipRow() {
           .cap { font-size: 10px; color: #6b7280; margin-top: 2px; }
           .no-print { text-align: center; margin-bottom: 14px; }
           .btn-p { background: #111827; color: #fff; border: none; padding: 10px 22px; border-radius: 999px; font-family: inherit; font-weight: 600; cursor: pointer; }
-          @media print { body { background: #fff; padding: 0; } .page { box-shadow: none; width: auto; padding: 10mm; } .no-print { display: none; } }
+          @media print { thead { display: table-header-group; } tfoot { display: table-footer-group; } tr { page-break-inside: avoid; break-inside: avoid; } body { background: #fff; padding: 0; } .page { box-shadow: none; width: auto; padding: 10mm; } .no-print { display: none; } }
         </style></head><body>
           <div class="no-print"><button class="btn-p" onclick="window.print()">สั่งพิมพ์ / บันทึกเป็น PDF</button></div>
           <div class="page">
@@ -5008,7 +5008,7 @@ function openMedDispenseModal() {
 
             .no-print { text-align: center; margin-bottom: 12px; }
             .btn-p { background: #111827; color: #fff; border: none; padding: 9px 22px; border-radius: 999px; font-family: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
-            @media print {
+            @media print { thead { display: table-header-group; } tfoot { display: table-footer-group; } tr { page-break-inside: avoid; break-inside: avoid; }
               body { background: #fff; padding: 0; }
               .page { padding: 0; }
               .no-print { display: none; }
@@ -5792,7 +5792,7 @@ function submitQCInspection(e, stg) {
           .sig-line { border-bottom: 1px dashed #64748b; margin: 2px 12px 4px; }
           .no-print { text-align: center; margin-bottom: 12px; }
           .btn-p { background: #0f2a4a; color: #fff; border: none; padding: 9px 22px; border-radius: 999px; font-family: inherit; font-weight: 600; cursor: pointer; }
-          @media print { body { background: #fff; padding: 0; } .page { padding: 0; } .no-print { display: none; } }
+          @media print { thead { display: table-header-group; } tfoot { display: table-footer-group; } tr { page-break-inside: avoid; break-inside: avoid; } body { background: #fff; padding: 0; } .page { padding: 0; } .no-print { display: none; } }
         </style></head><body>
           <div class="no-print"><button class="btn-p" onclick="window.print()">สั่งพิมพ์ / บันทึกเป็น PDF (A4 แนวนอน)</button></div>
           <div class="page">
@@ -6505,7 +6505,7 @@ function submitProdReport(e) {
           .sig-line { border-bottom: 1px dashed #64748b; height: 38px; margin: 4px 12px 6px; }
           .no-print { text-align: center; margin-bottom: 12px; }
           .btn-p { background: #0f2a4a; color: #fff; border: none; padding: 9px 22px; border-radius: 999px; font-family: inherit; font-weight: 600; cursor: pointer; }
-          @media print { body { background: #fff; padding: 0; } .page { padding: 0; } .no-print { display: none; } }
+          @media print { thead { display: table-header-group; } tfoot { display: table-footer-group; } tr { page-break-inside: avoid; break-inside: avoid; } body { background: #fff; padding: 0; } .page { padding: 0; } .no-print { display: none; } }
         </style></head><body>
           <div class="no-print"><button class="btn-p" onclick="window.print()">สั่งพิมพ์ / บันทึกเป็น PDF (A4 แนวนอน)</button></div>
           <div class="page">
@@ -7014,7 +7014,7 @@ function previewAndPrintTags() {
             }
             .tag-right img { width: 18mm; height: 18mm; display: block; }
             .tag-qr-cap { font-size: 4.5px; color: #6b7280; margin-top: 0.6mm; text-align: center; }
-            @media print {
+            @media print { thead { display: table-header-group; } tfoot { display: table-footer-group; } tr { page-break-inside: avoid; break-inside: avoid; }
               body { background: #fff; padding: 0; }
               .page { width: auto; min-height: auto; padding: 0; box-shadow: none; margin: 0; }
               .no-print { display: none; }
@@ -7351,7 +7351,7 @@ function previewAndPrintTags() {
             .sig-line { border-bottom: 1px dashed #64748b; margin: 2px 18px 6px; }
             .no-print { text-align: center; margin-bottom: 14px; }
             .btn-p { background: #0f2a4a; color: #fff; border: none; padding: 9px 22px; border-radius: 999px; font-family: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
-            @media print { body { background: #fff; padding: 0; } .page { box-shadow: none; width: auto; min-height: auto; padding: 0; } .no-print { display: none; } }
+            @media print { thead { display: table-header-group; } tfoot { display: table-footer-group; } tr { page-break-inside: avoid; break-inside: avoid; } body { background: #fff; padding: 0; } .page { box-shadow: none; width: auto; min-height: auto; padding: 0; } .no-print { display: none; } }
           </style>
         </head>
         <body>
@@ -7651,7 +7651,7 @@ function previewAndPrintTags() {
             .sig-line { border-bottom: 1px dashed #64748b; height: 42px; margin: 6px 14px 6px; }
             .no-print { text-align: center; margin-bottom: 14px; }
             .btn-p { background: #0f2a4a; color: #fff; border: none; padding: 9px 22px; border-radius: 999px; font-family: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
-            @media print { body { background: #fff; padding: 0; } .page { box-shadow: none; width: auto; min-height: auto; padding: 0; } .no-print { display: none; } }
+            @media print { thead { display: table-header-group; } tfoot { display: table-footer-group; } tr { page-break-inside: avoid; break-inside: avoid; } body { background: #fff; padding: 0; } .page { box-shadow: none; width: auto; min-height: auto; padding: 0; } .no-print { display: none; } }
           </style>
         </head>
         <body>
@@ -7982,7 +7982,7 @@ function previewAndPrintTags() {
           .sig-line { border-bottom: 1px dashed #64748b; height: 38px; margin: 4px 12px 6px; }
           .no-print { text-align: center; margin-bottom: 12px; }
           .btn-p { background: #0f2a4a; color: #fff; border: none; padding: 9px 22px; border-radius: 999px; font-family: inherit; font-weight: 600; cursor: pointer; }
-          @media print { body { background: #fff; padding: 0; } .page { padding: 0; } .no-print { display: none; } }
+          @media print { thead { display: table-header-group; } tfoot { display: table-footer-group; } tr { page-break-inside: avoid; break-inside: avoid; } body { background: #fff; padding: 0; } .page { padding: 0; } .no-print { display: none; } }
         </style></head><body>
           <div class="no-print"><button class="btn-p" onclick="window.print()">สั่งพิมพ์ / บันทึกเป็น PDF (A4 แนวนอน)</button></div>
           <div class="page">
@@ -9552,7 +9552,7 @@ function applyScannedTagToCard(cardId, rawText) {
           .sig-line { border-bottom: 1px dashed #64748b; height: 40px; margin: 6px 14px 6px; }
           .no-print { text-align: center; margin-bottom: 14px; }
           .btn-p { background: #0f2a4a; color: #fff; border: none; padding: 9px 22px; border-radius: 999px; font-family: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
-          @media print { body { background: #fff; padding: 0; } .page { box-shadow: none; width: auto; padding: 0; } .no-print { display: none; } }
+          @media print { thead { display: table-header-group; } tfoot { display: table-footer-group; } tr { page-break-inside: avoid; break-inside: avoid; } body { background: #fff; padding: 0; } .page { box-shadow: none; width: auto; padding: 0; } .no-print { display: none; } }
         </style></head><body>
           <div class="no-print"><button class="btn-p" onclick="window.print()">สั่งพิมพ์ใบเบิก / บันทึกเป็น PDF (A4)</button></div>
           <div class="page">
@@ -10060,7 +10060,7 @@ function addMatReqCard() {
           .sig-line { border-bottom: 1px dashed #64748b; height: 42px; margin: 6px 14px 6px; }
           .no-print { text-align: center; margin-bottom: 14px; }
           .btn-p { background: #0f2a4a; color: #fff; border: none; padding: 9px 22px; border-radius: 999px; font-family: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
-          @media print { body { background: #fff; padding: 0; } .page { box-shadow: none; width: auto; padding: 0; } .no-print { display: none; } }
+          @media print { thead { display: table-header-group; } tfoot { display: table-footer-group; } tr { page-break-inside: avoid; break-inside: avoid; } body { background: #fff; padding: 0; } .page { box-shadow: none; width: auto; padding: 0; } .no-print { display: none; } }
         </style></head><body>
           <div class="no-print"><button class="btn-p" onclick="window.print()">สั่งพิมพ์ใบเบิกวัตถุดิบ / บันทึกเป็น PDF (A4)</button></div>
           <div class="page">
