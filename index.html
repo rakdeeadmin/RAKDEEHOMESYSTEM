@@ -10926,11 +10926,11 @@ function openAddInstrumentModal() {
       const catFilter = state.docCatFilter || 'all';
       const cats = [
         { k: 'all', lbl: 'ทั้งหมด' },
-        { k: 'QM',  lbl: 'QM คู่มือคุณภาพ' },
-        { k: 'QP',  lbl: 'QP ระเบียบปฏิบัติ' },
-        { k: 'WI',  lbl: 'WI วิธีปฏิบัติงาน' },
-        { k: 'FM',  lbl: 'FM แบบฟอร์ม' },
-        { k: 'EXT', lbl: 'EXT เอกสารภายนอก' }
+        { k: 'QM',  lbl: 'QM Quality Manual' },
+        { k: 'QP',  lbl: 'QP Procudure' },
+        { k: 'WI',  lbl: 'WI Work Instruction' },
+        { k: 'FM',  lbl: 'FM Form' },
+        { k: 'EXT', lbl: 'EXT External Docuement' }
       ];
 
       const cntActive = docs.filter(d => (d.Status || 'Active') === 'Active').length;
