@@ -634,6 +634,7 @@
     .pr-kpi-card .k-val { font-size: 18px; }
   }
   </style>
+  <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
 </head>
 <body>
   <div id="loader">RAKDEE HOME MANAGEMENT SYSTEM LOADING.......</div>
@@ -2044,7 +2045,12 @@ if (cur === 'BOM') {
         const amCount = (state.workOrders || []).filter(w => w.WOType === 'AMRQ').length;
 
         view.innerHTML = `
-          <div class="section-title" style="margin-bottom:12px;"><i data-lucide="boxes" style="width:18px;"></i> Assembly</div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px;">
+            <div class="section-title" style="margin:0;"><i data-lucide="boxes" style="width:18px;"></i> Assembly</div>
+            <button class="btn btn-sm" onclick="openStickerDesignerModal()">
+              <i data-lucide="qr-code" style="width:14px;"></i> พิมพ์สติ๊กเกอร์ / TAG
+            </button>
+          </div>
 
           <!-- การ์ด KPI -->
           <div class="kpi-grid">
@@ -10944,6 +10950,238 @@ function openAddInstrumentModal() {
         .withSuccessHandler(() => refreshData())
         .withFailureHandler(err => { showLoader(false); alert('บันทึกไม่สำเร็จ: ' + err.message); })
         .saveDocument(data);
+    }
+
+    // ===== ออกแบบสติ๊กเกอร์บาร์โค้ด TAG & ป้ายติดกล่องบรรจุภัณฑ์ (Code128) =====
+    function openStickerDesignerModal() {
+      const today = new Date().toISOString().slice(0, 10);
+      const prodOpts = (state.products || []).map(p =>
+        `<option value="${String(p.ProductCode || '').replace(/"/g, '"')}">${p.ProductCode} · ${p.ProductName || ''}</option>`
+      ).join('');
+
+      openModal(`
+        <h3 style="margin-top:0;font-size:18px;">ออกแบบสติ๊กเกอร์ / บาร์โค้ด TAG</h3>
+        <div style="display:grid;gap:10px;font-size:13px;">
+          <div class="field">
+            <label>เลือกสินค้า (ดึงรหัส/บาร์โค้ด/อายุสินค้าอัตโนมัติ)</label>
+            <input type="text" id="stkProdInput" list="stkProdDataList" placeholder="พิมพ์หรือเลือกรหัสสินค้า..."
+                   oninput="onStickerProdChange(this.value)" onchange="onStickerProdChange(this.value)">
+            <datalist id="stkProdDataList">${prodOpts}</datalist>
+          </div>
+
+          <div class="pr-form-grid">
+            <div class="field"><label>รหัสสินค้า</label><input type="text" id="stkCode" value="PROD-001" oninput="updateStickerPreview()"></div>
+            <div class="field"><label>ค่าบาร์โค้ด (Code128)</label><input type="text" id="stkBarcode" value="8850000000001" oninput="updateStickerPreview()"></div>
+          </div>
+
+          <div class="pr-form-grid">
+            <div class="field"><label>วันที่ผลิต</label><input type="date" id="stkMfg" value="${today}" oninput="onStickerMfgChange()"></div>
+            <div class="field"><label>ควรใช้ก่อน</label><input type="date" id="stkExp" value="${today}" oninput="updateStickerPreview()"></div>
+          </div>
+
+          <div class="pr-form-grid">
+            <div class="field">
+              <label>ขนาดสติ๊กเกอร์ (mm)</label>
+              <select id="stkSize" onchange="onStickerSizeChange()">
+                <option value="30x20">30 x 20 mm</option>
+                <option value="32x20">32 x 20 mm</option>
+                <option value="100x70" selected>100 x 70 mm (ป้ายติดกล่อง)</option>
+                <option value="custom">Custom (กำหนดเอง)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>จำนวนดวงที่พิมพ์</label>
+              <input type="number" id="stkQty" value="1" min="1" max="200">
+            </div>
+          </div>
+
+          <div id="stkCustomSizeBox" style="display:none;" class="pr-form-grid">
+            <div class="field"><label>กว้าง (mm)</label><input type="number" id="stkW" value="50" min="15" max="210" oninput="updateStickerPreview()"></div>
+            <div class="field"><label>สูง (mm)</label><input type="number" id="stkH" value="30" min="10" max="297" oninput="updateStickerPreview()"></div>
+          </div>
+
+          <div style="background:rgba(241,245,249,0.9);border:1px solid rgba(0,0,0,0.06);border-radius:12px;padding:8px 12px;">
+            <div style="font-size:12px;font-weight:600;margin-bottom:6px;color:var(--muted);">ติ๊กเลือกข้อมูลที่แสดงบนสติ๊กเกอร์</div>
+            <div style="display:flex;flex-wrap:wrap;gap:12px;font-size:12.5px;">
+              <label style="display:flex;align-items:center;gap:5px;cursor:pointer;"><input type="checkbox" id="stkShowBar" checked onchange="updateStickerPreview()"> บาร์โค้ด (Code128)</label>
+              <label style="display:flex;align-items:center;gap:5px;cursor:pointer;"><input type="checkbox" id="stkShowCode" checked onchange="updateStickerPreview()"> รหัสสินค้า</label>
+              <label style="display:flex;align-items:center;gap:5px;cursor:pointer;"><input type="checkbox" id="stkShowMfg" checked onchange="updateStickerPreview()"> วันที่ผลิต</label>
+              <label style="display:flex;align-items:center;gap:5px;cursor:pointer;"><input type="checkbox" id="stkShowExp" checked onchange="updateStickerPreview()"> ควรใช้ก่อน</label>
+            </div>
+          </div>
+
+          <!-- พรีวิวสติ๊กเกอร์ -->
+          <div style="display:flex;justify-content:center;align-items:center;background:#e2e8f0;border-radius:12px;padding:16px;min-height:130px;overflow:auto;">
+            <div id="stkPreviewBox" style="background:#fff;border:1px dashed #64748b;display:flex;flex-direction:column;justify-content:center;align-items:center;padding:2mm;box-sizing:border-box;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,0.12);"></div>
+          </div>
+
+          <button type="button" class="btn btn-primary" style="width:100%;font-size:15px;padding:11px;" onclick="printStickers()">
+            <i data-lucide="printer" style="width:16px;"></i> สั่งพิมพ์สติ๊กเกอร์
+          </button>
+        </div>
+      `);
+
+      onStickerMfgChange();
+      if (typeof lucide !== 'undefined') lucide.createIcons();
+    }
+
+    function getStickerDim() {
+      const val = document.getElementById('stkSize')?.value || '100x70';
+      if (val === '30x20') return { w: 30, h: 20 };
+      if (val === '32x20') return { w: 32, h: 20 };
+      if (val === '100x70') return { w: 100, h: 70 };
+      return {
+        w: Math.max(15, Number(document.getElementById('stkW')?.value || 50)),
+        h: Math.max(10, Number(document.getElementById('stkH')?.value || 30))
+      };
+    }
+
+    function onStickerSizeChange() {
+      const isCustom = document.getElementById('stkSize')?.value === 'custom';
+      const box = document.getElementById('stkCustomSizeBox');
+      if (box) box.style.display = isCustom ? 'grid' : 'none';
+      updateStickerPreview();
+    }
+
+    function onStickerProdChange(rawCode) {
+      const key = String(rawCode || '').trim().toUpperCase();
+      const prod = (state.products || []).find(p => String(p.ProductCode || '').trim().toUpperCase() === key);
+      if (!prod) return;
+      document.getElementById('stkCode').value = prod.ProductCode || '';
+      document.getElementById('stkBarcode').value = prod.Barcode || prod.ProductCode || '';
+      window._stkExpMonths = Number(prod['Exp (month)'] || 0);
+      onStickerMfgChange();
+    }
+
+    function onStickerMfgChange() {
+      const mfgStr = document.getElementById('stkMfg')?.value;
+      const expEl = document.getElementById('stkExp');
+      const months = Number(window._stkExpMonths || 0);
+      if (mfgStr && expEl && months > 0) {
+        const d = new Date(mfgStr);
+        d.setMonth(d.getMonth() + months);
+        expEl.value = d.toISOString().slice(0, 10);
+      }
+      updateStickerPreview();
+    }
+
+    function fmtStkDate(iso) {
+      if (!iso) return '-';
+      const p = String(iso).split('-');
+      return p.length === 3 ? `${p[2]}/${p[1]}/${p[0]}` : iso;
+    }
+
+    function buildStickerInnerHtml(svgId, dim) {
+      const code = document.getElementById('stkCode')?.value || '';
+      const mfg = fmtStkDate(document.getElementById('stkMfg')?.value);
+      const exp = fmtStkDate(document.getElementById('stkExp')?.value);
+      const showBar = document.getElementById('stkShowBar')?.checked;
+      const showCode = document.getElementById('stkShowCode')?.checked;
+      const showMfg = document.getElementById('stkShowMfg')?.checked;
+      const showExp = document.getElementById('stkShowExp')?.checked;
+
+      const isSmall = dim.w <= 40 || dim.h <= 25;
+      const codeFont = isSmall ? '6.5pt' : '12pt';
+      const metaFont = isSmall ? '4.8pt' : '9pt';
+
+      return `
+        ${showBar ? `<svg id="${svgId}" style="width:100%;max-width:100%;display:block;margin:0 auto;"></svg>` : ''}
+        ${showCode ? `<div style="font-size:${codeFont};font-weight:700;line-height:1.15;margin-top:${isSmall?'1px':'3px'};text-align:center;color:#000;">${code}</div>` : ''}
+        ${(showMfg || showExp) ? `
+          <div style="font-size:${metaFont};line-height:1.2;margin-top:${isSmall?'1px':'2px'};text-align:center;color:#111;display:flex;justify-content:center;gap:${isSmall?'4px':'10px'};flex-wrap:wrap;">
+            ${showMfg ? `<span>ผลิต: ${mfg}</span>` : ''}
+            ${showExp ? `<span>ควรใช้ก่อน: ${exp}</span>` : ''}
+          </div>` : ''}`;
+    }
+
+    function renderBarcodeOnSvg(svgEl, val, dim) {
+      if (!svgEl || typeof JsBarcode === 'undefined' || !val) return;
+      const isSmall = dim.w <= 40 || dim.h <= 25;
+      try {
+        JsBarcode(svgEl, val, {
+          format: 'CODE128',
+          displayValue: false,
+          margin: 0,
+          width: isSmall ? 1.2 : 2.2,
+          height: isSmall ? Math.max(26, dim.h * 2.1) : Math.max(60, dim.h * 2.0)
+        });
+      } catch (e) {}
+    }
+
+    function updateStickerPreview() {
+      const box = document.getElementById('stkPreviewBox');
+      if (!box) return;
+      const dim = getStickerDim();
+      const barcodeVal = document.getElementById('stkBarcode')?.value.trim() || '';
+      box.style.width = dim.w + 'mm';
+      box.style.height = dim.h + 'mm';
+      box.innerHTML = buildStickerInnerHtml('stkPreviewSvg', dim);
+      renderBarcodeOnSvg(box.querySelector('#stkPreviewSvg'), barcodeVal, dim);
+    }
+
+    function printStickers() {
+      const dim = getStickerDim();
+      const qty = Math.max(1, Number(document.getElementById('stkQty')?.value || 1));
+      const barcodeVal = document.getElementById('stkBarcode')?.value.trim() || '';
+      const isSmall = dim.w <= 40 || dim.h <= 25;
+
+      const pagesHtml = Array.from({ length: qty }, (_, i) => `
+        <div class="label">
+          ${buildStickerInnerHtml(`bcs_${i}`, dim)}
+        </div>`).join('');
+
+      const printWin = window.open('', '_blank', 'width=520,height=600');
+      if (!printWin) { alert('กรุณาอนุญาต Pop-up เพื่อพิมพ์สติ๊กเกอร์ครับ'); return; }
+
+      printWin.document.open();
+      printWin.document.write(`
+        <!DOCTYPE html><html lang="th"><head><meta charset="UTF-8">
+        <title>พิมพ์สติ๊กเกอร์ ${dim.w}x${dim.h}mm</title>
+        <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;600;700&display=swap" rel="stylesheet">
+        <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"><\/script>
+        <style>
+          * { box-sizing: border-box; margin: 0; padding: 0; }
+          @page { size: ${dim.w}mm ${dim.h}mm; margin: 0; }
+          body { font-family: 'Noto Sans Thai', sans-serif; background: #fff; color: #000; }
+          .label {
+            width: ${dim.w}mm;
+            height: ${dim.h}mm;
+            padding: ${isSmall ? '1mm 1.5mm' : '3mm 4mm'};
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            overflow: hidden;
+            page-break-after: always;
+            break-after: page;
+          }
+          .label:last-child { page-break-after: auto; break-after: auto; }
+          svg { width: 100%; max-height: ${isSmall ? '11.5mm' : '42mm'}; }
+          .no-print { text-align: center; padding: 10px; background: #f1f5f9; border-bottom: 1px solid #cbd5e1; }
+          .no-print button { background: #0f2a4a; color: #fff; border: none; padding: 7px 18px; border-radius: 999px; font-family: inherit; cursor: pointer; }
+          @media print { .no-print { display: none; } }
+        </style></head><body>
+          <div class="no-print"><button onclick="window.print()">สั่งพิมพ์ ${qty} ดวง (${dim.w} x ${dim.h} mm)</button></div>
+          ${pagesHtml}
+          <script>
+            window.addEventListener('load', () => {
+              const val = ${JSON.stringify(barcodeVal)};
+              for (let i = 0; i < ${qty}; i++) {
+                const el = document.getElementById('bcs_' + i);
+                if (el && val && typeof JsBarcode !== 'undefined') {
+                  JsBarcode(el, val, {
+                    format: 'CODE128',
+                    displayValue: false,
+                    margin: 0,
+                    width: ${isSmall ? 1.2 : 2.2},
+                    height: ${isSmall ? Math.max(26, dim.h * 2.1) : Math.max(60, dim.h * 2.0)}
+                  });
+                }
+              }
+            });
+          <\/script>
+        </body></html>`);
+      printWin.document.close();
     }
     initNav();
     refreshData();
