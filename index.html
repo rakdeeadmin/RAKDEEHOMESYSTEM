@@ -2566,97 +2566,127 @@ subHtml = `
           `}
         `;
 
-        } else if (state.activeTab === 'Sharp') {
+} else if (state.activeTab === 'Sharp') {
           const items = state.sharpItems || [];
-          const registeredCount = items.filter(x => !!x.SharpCode).length; // นับเฉพาะที่ลงทะเบียนแล้ว
+          const registeredCount = items.filter(x => !!x.SharpCode).length;
           const emptyCount = items.length - registeredCount;
           const logs = [...(state.sharpLogs || [])].reverse();
           const cntCutter = items.filter(x => x.Type === 'คัตเตอร์').length;
           const cntKnife = items.filter(x => x.Type === 'มีด').length;
           const cntTape = items.filter(x => x.Type === 'ตัวตัดเทป').length;
 
-        view.innerHTML = `
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px;">
-            <div style="display:flex;align-items:center;gap:8px;">
-              <button class="btn btn-sm" onclick="switchTab('Dashboard')"><i data-lucide="arrow-left" style="width:14px;"></i> กลับ</button>
-              <div class="section-title" style="margin:0;"><i data-lucide="scissors" style="width:18px;"></i> ควบคุมของมีคม</div>
+          const curSharpTab = state.sharpSubTab || 'all';
+          const isTypeFilter = ['คัตเตอร์', 'มีด', 'ตัวตัดเทป'].includes(curSharpTab);
+          const filteredItems = isTypeFilter ? items.filter(x => x.Type === curSharpTab) : items;
+          const filteredLogs = isTypeFilter ? logs.filter(l => l.Type === curSharpTab) : logs;
+          const showRegistry = curSharpTab === 'all' || isTypeFilter;
+
+          view.innerHTML = `
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px;">
+              <div style="display:flex;align-items:center;gap:8px;">
+                <button class="btn btn-sm" onclick="switchTab('Dashboard')"><i data-lucide="arrow-left" style="width:14px;"></i> กลับ</button>
+                <div class="section-title" style="margin:0;"><i data-lucide="scissors" style="width:18px;"></i> ควบคุมของมีคม</div>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                ${showRegistry ? `
+                  <button class="btn btn-sm" onclick="openSharpPrintQRModal()">
+                    <i data-lucide="printer" style="width:14px;"></i> พิมพ์ QR ที่เลือก
+                  </button>
+                ` : ''}
+                <button class="btn btn-primary btn-sm" onclick="openCreateSharpQRBulkModal()">
+                  <i data-lucide="plus" style="width:14px;"></i> สร้าง QR ว่าง (หลายอัน)
+                </button>
+              </div>
             </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            ${state.sharpSubTab === 'all' ? `
-              <button class="btn btn-sm" onclick="openSharpPrintQRModal()">
-                <i data-lucide="printer" style="width:14px;"></i> พิมพ์ QR ที่เลือก
+
+            <div class="kpi-grid">
+              <div class="glass-card kpi-card" style="${curSharpTab==='all'?'border-color:var(--blue);background:var(--glass-strong);':''}" onclick="state.sharpSubTab='all';renderView();">
+                <div class="kpi-label">ของมีคมทั้งหมด</div>
+                <div class="kpi-value">${registeredCount}</div>
+                ${emptyCount > 0 ? `<div style="font-size:10px;color:var(--muted);">QR ว่างรอลงทะเบียน: ${emptyCount}</div>` : ''}
+              </div>
+              <div class="glass-card kpi-card" style="${curSharpTab==='คัตเตอร์'?'border-color:var(--blue);background:var(--glass-strong);':''}" onclick="state.sharpSubTab='คัตเตอร์';renderView();">
+                <div class="kpi-label">คัตเตอร์ (CT)</div><div class="kpi-value text-blue">${cntCutter}</div>
+              </div>
+              <div class="glass-card kpi-card" style="${curSharpTab==='มีด'?'border-color:var(--amber);background:var(--glass-strong);':''}" onclick="state.sharpSubTab='มีด';renderView();">
+                <div class="kpi-label">มีด (KN)</div><div class="kpi-value text-amber">${cntKnife}</div>
+              </div>
+              <div class="glass-card kpi-card" style="${curSharpTab==='ตัวตัดเทป'?'border-color:var(--green);background:var(--glass-strong);':''}" onclick="state.sharpSubTab='ตัวตัดเทป';renderView();">
+                <div class="kpi-label">ตัวตัดเทป (TD)</div><div class="kpi-value text-green">${cntTape}</div>
+              </div>
+            </div>
+
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 12px;">
+              <button class="btn btn-sm ${showRegistry ? 'btn-primary' : ''}" onclick="state.sharpSubTab='all';renderView();">
+                ทะเบียนของมีคม
               </button>
+              <button class="btn btn-sm ${curSharpTab === 'logs' ? 'btn-primary' : ''}" onclick="state.sharpSubTab='logs';renderView();">
+                ประวัติเหตุการณ์ทั้งหมด (${logs.length})
+              </button>
+            </div>
+
+            ${showRegistry ? `
+              <div class="section-title" style="margin:6px 0 10px;">
+                ทะเบียนของมีคม ${isTypeFilter ? `— ${curSharpTab} (${filteredItems.length})` : `(${filteredItems.length})`}
+              </div>
+              <div class="gantt-wrap" style="margin-bottom:20px;">
+                <table class="gantt-table">
+                  <thead>
+                    <tr>
+                      <th style="width:34px;">
+                        <input type="checkbox" onchange="document.querySelectorAll('.sharp-qr-chk').forEach(c => c.checked = this.checked);">
+                      </th>
+                      <th>ลำดับ</th><th>รหัสของมีคม</th><th>ประเภท</th><th>ผู้ใช้งาน</th><th>จุดใช้งาน</th><th>QR Code</th><th>จัดการ</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${filteredItems.length === 0 ? '<tr><td colspan="8" style="padding:20px;color:var(--muted);">ไม่พบรายการของมีคมในหมวดนี้</td></tr>' :
+                      filteredItems.map((it, i) => {
+                        const url = `${WEB_APP_URL}?sharp=${encodeURIComponent(it.QRID)}`;
+                        const qrImg = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(url)}`;
+                        return `
+                        <tr>
+                          <td><input type="checkbox" class="sharp-qr-chk" value="${it.QRID}"></td>
+                          <td>${i + 1}</td>
+                          <td><b>${it.SharpCode || '<span style="color:var(--muted);">QR ว่าง</span>'}</b></td>
+                          <td>${it.Type || '-'}</td>
+                          <td>${it.Owner || '-'}</td>
+                          <td>${it.Location || '-'}</td>
+                          <td><button class="btn btn-sm" onclick="showSharpQRModal('${it.QRID}','${it.SharpCode||''}','${qrImg}')"><i data-lucide="qr-code" style="width:14px;"></i> ดู QR</button></td>
+                          <td>
+                            <div style="display:flex;gap:4px;justify-content:center;">
+                              ${it.SharpCode ? `<button class="btn btn-sm" style="color:var(--amber);" onclick="confirmResetSharpQR('${it.QRID}','${it.SharpCode}')">รีเซ็ต</button>` : ''}
+                              <button class="btn btn-sm" style="color:var(--red);" onclick="confirmDeleteSharpQR('${it.QRID}','${it.SharpCode || 'QR ว่าง (' + it.QRID + ')'}')">ลบ</button>
+                            </div>
+                          </td>
+                        </tr>`;
+                      }).join('')}
+                  </tbody>
+                </table>
+              </div>
             ` : ''}
-            <button class="btn btn-primary btn-sm" onclick="openCreateSharpQRBulkModal()">
-              <i data-lucide="plus" style="width:14px;"></i> สร้าง QR ว่าง (หลายอัน)
-            </button>
-          </div>
-          </div>
 
-          <div class="kpi-grid">
-            <div class="glass-card kpi-card" style="${state.sharpSubTab==='all'?'border-color:var(--blue);background:var(--glass-strong);':''}" onclick="state.sharpSubTab='all';renderView();">
-              <div class="kpi-label">ของมีคมทั้งหมด</div>
-              <div class="kpi-value">${registeredCount}</div>
-              ${emptyCount > 0 ? `<div style="font-size:10px;color:var(--muted);">QR ว่างรอลงทะเบียน: ${emptyCount}</div>` : ''}
+            <div class="section-title" style="margin:14px 0 10px;">
+              ประวัติของมีคม ${isTypeFilter ? `— ${curSharpTab} (${filteredLogs.length})` : `(${filteredLogs.length})`}
             </div>
-            <div class="glass-card kpi-card" onclick="state.sharpSubTab='logs';renderView();">
-              <div class="kpi-label">คัตเตอร์ (CT)</div><div class="kpi-value text-blue">${cntCutter}</div>
-            </div>
-            <div class="glass-card kpi-card" onclick="state.sharpSubTab='logs';renderView();">
-              <div class="kpi-label">มีด (KN)</div><div class="kpi-value text-amber">${cntKnife}</div>
-            </div>
-            <div class="glass-card kpi-card" onclick="state.sharpSubTab='logs';renderView();">
-              <div class="kpi-label">ตัวตัดเทป (TD)</div><div class="kpi-value text-green">${cntTape}</div>
-            </div>
-          </div>
-
-          ${state.sharpSubTab === 'all' ? `
-            <div class="section-title" style="margin:14px 0 10px;">ทะเบียนของมีคม</div>
             <div class="gantt-wrap">
               <table class="gantt-table">
                 <thead>
                   <tr>
-                    <th style="width:34px;">
-                      <input type="checkbox" onchange="document.querySelectorAll('.sharp-qr-chk').forEach(c => c.checked = this.checked);">
-                    </th>
-                    <th>ลำดับ</th><th>รหัสของมีคม</th><th>ประเภท</th><th>ผู้ใช้งาน</th><th>จุดใช้งาน</th><th>QR Code</th><th>จัดการ</th>
+                    <th style="width:52px;">ลำดับ</th>
+                    <th style="width:130px;">วันที่ / เวลา</th>
+                    <th>รหัสของมีคม</th>
+                    <th>ประเภท</th>
+                    <th>ผู้ใช้งาน</th>
+                    <th style="text-align:left;padding-left:10px;">เหตุการณ์</th>
                   </tr>
                 </thead>
                 <tbody>
-                  ${items.length === 0 ? '<tr><td colspan="8" style="padding:20px;color:var(--muted);">ยังไม่มีรายการ กด "+ สร้าง QR ว่าง (หลายอัน)" ด้านบนครับ</td></tr>' :
-                    items.map((it, i) => {
-                      const url = `${WEB_APP_URL}?sharp=${encodeURIComponent(it.QRID)}`;
-                      const qrImg = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(url)}`;
-                      return `
-                      <tr>
-                        <td><input type="checkbox" class="sharp-qr-chk" value="${it.QRID}"></td>
-                        <td>${i + 1}</td>
-                        <td><b>${it.SharpCode || '<span style="color:var(--muted);">QR ว่าง</span>'}</b></td>
-                        <td>${it.Type || '-'}</td>
-                        <td>${it.Owner || '-'}</td>
-                        <td>${it.Location || '-'}</td>
-                        <td><button class="btn btn-sm" onclick="showSharpQRModal('${it.QRID}','${it.SharpCode||''}','${qrImg}')"><i data-lucide="qr-code" style="width:14px;"></i> ดู QR</button></td>
-                        <td>
-                          <div style="display:flex;gap:4px;justify-content:center;">
-                            ${it.SharpCode ? `<button class="btn btn-sm" style="color:var(--amber);" onclick="confirmResetSharpQR('${it.QRID}','${it.SharpCode}')">รีเซ็ต</button>` : ''}
-                            <button class="btn btn-sm" style="color:var(--red);" onclick="confirmDeleteSharpQR('${it.QRID}','${it.SharpCode || 'QR ว่าง (' + it.QRID + ')'}')">ลบ</button>
-                          </div>
-                        </td>
-                      </tr>`;
-                    }).join('')}
-                </tbody>
-              </table>
-            </div>
-          ` : `
-            <div class="section-title" style="margin:14px 0 10px;">ประวัติของมีคม</div>
-            <div class="gantt-wrap">
-              <table class="gantt-table">
-                <thead><tr><th>ลำดับ</th><th>รหัสของมีคม</th><th>ประเภท</th><th>ผู้ใช้งาน</th><th>เหตุการณ์</th></tr></thead>
-                <tbody>
-                  ${logs.length === 0 ? '<tr><td colspan="5" style="padding:20px;color:var(--muted);">ยังไม่มีประวัติ</td></tr>' :
-                    logs.map((l, i) => `
+                  ${filteredLogs.length === 0 ? '<tr><td colspan="6" style="padding:20px;color:var(--muted);">ยังไม่มีประวัติในหมวดนี้</td></tr>' :
+                    filteredLogs.map((l, i) => `
                       <tr>
                         <td>${i + 1}</td>
+                        <td style="font-size:11.5px;color:var(--muted);">${l.CreatedAt || '-'}</td>
                         <td><b>${l.SharpCode || '-'}</b></td>
                         <td>${l.Type || '-'}</td>
                         <td>${l.Owner || '-'}</td>
@@ -2665,8 +2695,7 @@ subHtml = `
                 </tbody>
               </table>
             </div>
-          `}
-        `;
+          `;
 
         } else if (state.activeTab === 'Instruments') {
           view.innerHTML = renderInstrumentsView();
