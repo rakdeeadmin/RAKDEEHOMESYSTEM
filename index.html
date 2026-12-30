@@ -633,7 +633,7 @@
   @media (max-width: 640px) {
     .pr-kpi-card .k-val { font-size: 18px; }
   }
-    /* ===== Cute Loading Overlay ===== */
+/* ===== Cute Bouncing Ball Loading ===== */
     #smartLoader {
       position: fixed;
       inset: 0;
@@ -647,8 +647,8 @@
     #smartLoader.show { display: flex; }
     .cute-loader-card {
       background: #ffffff;
-      border-radius: 20px;
-      padding: 26px 32px;
+      border-radius: 22px;
+      padding: 28px 34px 24px;
       min-width: 240px;
       text-align: center;
       box-shadow: 0 12px 32px rgba(15, 42, 74, 0.22);
@@ -658,56 +658,56 @@
       from { transform: scale(0.88); opacity: 0; }
       to   { transform: scale(1);    opacity: 1; }
     }
-    .cute-bounce {
-      font-size: 40px;
-      display: inline-block;
-      animation: cuteJump 0.8s infinite ease-in-out;
+    .ball-stage {
+      height: 54px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-end;
+      margin-bottom: 12px;
     }
-    @keyframes cuteJump {
-      0%, 100% { transform: translateY(0) scale(1); }
-      50%      { transform: translateY(-12px) scale(1.08); }
+    .bounce-ball {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #3b82f6, #0f2a4a);
+      box-shadow: inset -3px -3px 6px rgba(0, 0, 0, 0.2), inset 3px 3px 6px rgba(255, 255, 255, 0.35);
+      animation: ballJump 0.65s infinite cubic-bezier(0.28, 0.84, 0.42, 1);
+    }
+    .bounce-shadow {
+      width: 26px;
+      height: 5px;
+      border-radius: 50%;
+      background: rgba(15, 42, 74, 0.16);
+      margin-top: 2px;
+      animation: shadowScale 0.65s infinite cubic-bezier(0.28, 0.84, 0.42, 1);
+    }
+    @keyframes ballJump {
+      0%, 100% { transform: translateY(0) scaleX(1.12) scaleY(0.88); }
+      45%      { transform: translateY(-28px) scaleX(0.95) scaleY(1.06); }
+    }
+    @keyframes shadowScale {
+      0%, 100% { transform: scaleX(1.1); opacity: 0.9; }
+      45%      { transform: scaleX(0.45); opacity: 0.3; }
     }
     .cute-loader-text {
-      margin-top: 10px;
       font-size: 14px;
       font-weight: 600;
       color: #0f2a4a;
       min-height: 22px;
     }
-    .cute-loader-sub {
-      font-size: 11.5px;
-      color: #64748b;
-      margin-top: 2px;
-    }
-    .cute-bar-wrap {
-      width: 100%;
-      height: 6px;
-      background: #e2e8f0;
-      border-radius: 999px;
-      overflow: hidden;
-      margin-top: 14px;
-    }
-    .cute-bar-fill {
-      width: 45%;
-      height: 100%;
-      background: linear-gradient(90deg, #0f2a4a, #3b82f6, #0f2a4a);
-      border-radius: 999px;
-      animation: cuteSlide 1.1s infinite ease-in-out;
-    }
-    @keyframes cuteSlide {
-      0%   { transform: translateX(-100%); }
-      100% { transform: translateX(260%); }
     }
   </style>
   <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
 </head>
 <body>
-  <div id="smartLoader">
+<div id="smartLoader">
     <div class="cute-loader-card">
-      <div class="cute-bounce" id="smartLoaderIcon">⚙️</div>
-      <div class="cute-loader-text" id="smartLoaderText">กำลังโหลดข้อมูล...</div>
-      <div class="cute-loader-sub">RAKDEE HOME SYSTEM Loading......</div>
-      <div class="cute-bar-wrap"><div class="cute-bar-fill"></div></div>
+      <div class="ball-stage">
+        <div class="bounce-ball"></div>
+        <div class="bounce-shadow"></div>
+      </div>
+      <div class="cute-loader-text" id="smartLoaderText">กำลังเตรียมข้อมูล....</div>
     </div>
   </div>
 
@@ -920,17 +920,15 @@ function callApi(fn, args, ok, fail) {
     }
 
 const _loaderSteps = [
-      { icon: '⚙️', text: 'กำลังหมุนฟันเฟืองเตรียมข้อมูล...' },
-      { icon: '📦', text: 'กำลังวิ่งไปหยิบข้อมูลจากชีต...' },
-      { icon: '📝', text: 'กำลังจัดเรียงเอกสารให้สวย ๆ...' },
-      { icon: '🚀', text: 'อีกนิดเดียวเสร็จแล้วครับ...' }
+      'กำลังเตรียมข้อมูล....',
+      'กำลังหยิบข้อมูลจากชีต....',
+      'กำลังจัดเรียงเอกสาร....'
     ];
     let _loaderTimer = null;
     let _loaderIdx = 0;
 
     function showLoader(show, customMsg) {
       const el = document.getElementById('smartLoader');
-      const iconEl = document.getElementById('smartLoaderIcon');
       const textEl = document.getElementById('smartLoaderText');
       if (!el) return;
 
@@ -938,18 +936,15 @@ const _loaderSteps = [
         el.classList.add('show');
         if (customMsg && textEl) {
           textEl.textContent = customMsg;
-          if (iconEl) iconEl.textContent = '✨';
         } else {
           _loaderIdx = 0;
           const updateStep = () => {
-            const s = _loaderSteps[_loaderIdx % _loaderSteps.length];
-            if (iconEl) iconEl.textContent = s.icon;
-            if (textEl) textEl.textContent = s.text;
+            if (textEl) textEl.textContent = _loaderSteps[_loaderIdx % _loaderSteps.length];
             _loaderIdx++;
           };
           updateStep();
           clearInterval(_loaderTimer);
-          _loaderTimer = setInterval(updateStep, 1400);
+          _loaderTimer = setInterval(updateStep, 1200);
         }
       } else {
         el.classList.remove('show');
@@ -957,8 +952,6 @@ const _loaderSteps = [
         _loaderTimer = null;
       }
     }
-
-
 
     function refreshData() {
       showLoader(true);
