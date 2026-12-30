@@ -696,7 +696,6 @@
       color: #0f2a4a;
       min-height: 22px;
     }
-    }
   </style>
   <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
 </head>
@@ -2582,7 +2581,16 @@ subHtml = `
               <button class="btn btn-sm" onclick="switchTab('Dashboard')"><i data-lucide="arrow-left" style="width:14px;"></i> กลับ</button>
               <div class="section-title" style="margin:0;"><i data-lucide="scissors" style="width:18px;"></i> ควบคุมของมีคม</div>
             </div>
-            <button class="btn btn-primary btn-sm" onclick="createNewSharpQR()">+ เพิ่มของมีคม (สร้าง QR เปล่า)</button>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            ${state.sharpSubTab === 'all' ? `
+              <button class="btn btn-sm" onclick="openSharpPrintQRModal()">
+                <i data-lucide="printer" style="width:14px;"></i> พิมพ์ QR ที่เลือก
+              </button>
+            ` : ''}
+            <button class="btn btn-primary btn-sm" onclick="openCreateSharpQRBulkModal()">
+              <i data-lucide="plus" style="width:14px;"></i> สร้าง QR ว่าง (หลายอัน)
+            </button>
+          </div>
           </div>
 
           <div class="kpi-grid">
@@ -2606,14 +2614,25 @@ subHtml = `
             <div class="section-title" style="margin:14px 0 10px;">ทะเบียนของมีคม</div>
             <div class="gantt-wrap">
               <table class="gantt-table">
-                <thead><tr><th>ลำดับ</th><th>รหัสของมีคม</th><th>ประเภท</th><th>ผู้ใช้งาน</th><th>จุดใช้งาน</th><th>QR Code</th><th>จัดการ</th></tr></thead>
+                    <th style="width:34px;">
+                      <input type="checkbox" onchange="document.querySelectorAll('.sharp-qr-chk').forEach(c => c.checked = this.checked);">
+                    </th>
+                <thead>
+                  <tr>
+                    <th style="width:34px;">
+                      <input type="checkbox" onchange="document.querySelectorAll('.sharp-qr-chk').forEach(c => c.checked = this.checked);">
+                    </th>
+                    <th>ลำดับ</th><th>รหัสของมีคม</th><th>ประเภท</th><th>ผู้ใช้งาน</th><th>จุดใช้งาน</th><th>QR Code</th><th>จัดการ</th>
+                  </tr>
+                </thead>
                 <tbody>
-                  ${items.length === 0 ? '<tr><td colspan="7" style="padding:20px;color:var(--muted);">ยังไม่มีรายการ กด "+ เพิ่มของมีคม" ด้านบนครับ</td></tr>' :
+                  ${items.length === 0 ? '<tr><td colspan="8" style="padding:20px;color:var(--muted);">ยังไม่มีรายการ กด "+ สร้าง QR ว่าง (หลายอัน)" ด้านบนครับ</td></tr>' :
                     items.map((it, i) => {
                       const url = `${WEB_APP_URL}?sharp=${encodeURIComponent(it.QRID)}`;
-                      const qrImg = `https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(url)}`;
+                      const qrImg = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(url)}`;
                       return `
                       <tr>
+                        <td><input type="checkbox" class="sharp-qr-chk" value="${it.QRID}"></td>
                         <td>${i + 1}</td>
                         <td><b>${it.SharpCode || '<span style="color:var(--muted);">QR ว่าง</span>'}</b></td>
                         <td>${it.Type || '-'}</td>
@@ -4873,6 +4892,109 @@ function openMedDispenseModal() {
     function createNewSharpQR() {
       showLoader(true);
       google.script.run.withSuccessHandler(() => { state.sharpSubTab = 'all'; refreshData(); }).addSharpQR();
+    }
+    // สร้าง QR Code ว่างพร้อมกันหลายรายการ
+    function openCreateSharpQRBulkModal() {
+      openModal(`
+        <h3 style="margin-top:0;">สร้าง QR Code ว่าง (ของมีคม)</h3>
+        <form onsubmit="submitCreateSharpQRBulk(event)">
+          <div class="field">
+            <label>จำนวน QR Code ว่างที่ต้องการสร้างพร้อมกัน (1 - 100 อัน)</label>
+            <input type="number" name="count" value="10" min="1" max="100" required>
+          </div>
+          <button type="submit" class="btn btn-primary" style="width:100%;">สร้าง QR Code ว่างทันที</button>
+        </form>`);
+    }
+
+    function submitCreateSharpQRBulk(e) {
+      e.preventDefault();
+      const count = Number(new FormData(e.target).get('count') || 1);
+      closeModal();
+      showLoader(true, `กำลังสร้าง QR ว่าง ${count} รายการ....`);
+      google.script.run
+        .withSuccessHandler(() => { state.sharpSubTab = 'all'; refreshData(); })
+        .withFailureHandler(err => { showLoader(false); alert('สร้างไม่สำเร็จ: ' + err.message); })
+        .addSharpQRBulk(count);
+    }
+
+    // พิมพ์ QR Code ของมีคมที่ติ๊กเลือก พร้อมเลือกขนาด (เล็ก/กลาง/ใหญ่/Custom)
+    function openSharpPrintQRModal() {
+      const checkedIds = Array.from(document.querySelectorAll('.sharp-qr-chk:checked')).map(el => el.value);
+      if (checkedIds.length === 0) {
+        alert('กรุณาติ๊กเลือกช่องหน้ารายการ QR Code ที่ต้องการพิมพ์ก่อนครับ');
+        return;
+      }
+
+      openModal(`
+        <h3 style="margin-top:0;">พิมพ์ QR Code ของมีคม (${checkedIds.length} ดวง)</h3>
+        <form onsubmit="printSelectedSharpQRs(event)">
+          <div class="field">
+            <label>ขนาด QR Code ต่อดวง (mm)</label>
+            <select id="sharpQrSizePreset" onchange="document.getElementById('sharpQrCustomWrap').style.display = this.value==='custom' ? 'block' : 'none';">
+              <option value="12">เล็กมาก (12 mm) — ติดคัตเตอร์ / ด้ามมีด</option>
+              <option value="18" selected>เล็ก (18 mm) — มาตรฐานของมีคม</option>
+              <option value="25">กลาง (25 mm) — ติดที่ตัดเทป</option>
+              <option value="35">ใหญ่ (35 mm) — ติดกล่องเก็บอุปกรณ์</option>
+              <option value="custom">Custom (กำหนดเอง mm)</option>
+            </select>
+          </div>
+          <div class="field" id="sharpQrCustomWrap" style="display:none;">
+            <label>ระบุขนาดเอง (mm)</label>
+            <input type="number" id="sharpQrCustomMm" value="20" min="8" max="100">
+          </div>
+          <button type="submit" class="btn btn-primary" style="width:100%;">
+            <i data-lucide="printer" style="width:15px;"></i> เปิดหน้าพิมพ์ A4
+          </button>
+        </form>`);
+      window._pendingSharpPrintIds = checkedIds;
+    }
+
+    function printSelectedSharpQRs(e) {
+      e.preventDefault();
+      const ids = window._pendingSharpPrintIds || [];
+      if (ids.length === 0) return;
+
+      const preset = document.getElementById('sharpQrSizePreset')?.value || '18';
+      const mm = preset === 'custom'
+        ? Math.max(8, Number(document.getElementById('sharpQrCustomMm')?.value || 20))
+        : Number(preset);
+
+      const items = (state.sharpItems || []).filter(x => ids.includes(String(x.QRID)));
+      const cardsHtml = items.map(it => {
+        const url = `${WEB_APP_URL}?sharp=${encodeURIComponent(it.QRID)}`;
+        const qrImg = `https://api.qrserver.com/v1/create-qr-code/?size=250x250&margin=0&data=${encodeURIComponent(url)}`;
+        const label = it.SharpCode ? it.SharpCode : it.QRID;
+        return `
+          <div class="qr-card" style="width:${mm + 6}mm;">
+            <img src="${qrImg}" style="width:${mm}mm;height:${mm}mm;display:block;margin:0 auto;">
+            <div class="qr-lbl" style="font-size:${mm <= 15 ? '6pt' : '7.5pt'};">${label}</div>
+          </div>`;
+      }).join('');
+
+      const printWin = window.open('', '_blank', 'width=900,height=900');
+      if (!printWin) { alert('กรุณาอนุญาต Pop-up เพื่อพิมพ์ QR Code ครับ'); return; }
+
+      printWin.document.open();
+      printWin.document.write(`
+        <!DOCTYPE html><html lang="th"><head><meta charset="UTF-8">
+        <title>พิมพ์ QR ของมีคม (${items.length} ดวง · ${mm}mm)</title>
+        <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@600;700&display=swap" rel="stylesheet">
+        <style>
+          * { box-sizing: border-box; }
+          @page { size: A4 portrait; margin: 8mm; }
+          body { font-family: 'Noto Sans Thai', sans-serif; margin: 0; padding: 14px; background: #f1f5f9; }
+          .page { background: #fff; padding: 6mm; display: flex; flex-wrap: wrap; gap: 3mm; align-content: flex-start; }
+          .qr-card { border: 1px dashed #64748b; border-radius: 3px; padding: 2.5mm; text-align: center; page-break-inside: avoid; break-inside: avoid; }
+          .qr-lbl { font-weight: 700; margin-top: 1.5mm; line-height: 1.1; word-break: break-all; }
+          .no-print { text-align: center; margin-bottom: 12px; }
+          .no-print button { background: #0f2a4a; color: #fff; border: none; padding: 8px 20px; border-radius: 999px; font-family: inherit; cursor: pointer; }
+          @media print { body { background: #fff; padding: 0; } .page { padding: 0; } .no-print { display: none; } }
+        </style></head><body>
+          <div class="no-print"><button onclick="window.print()">สั่งพิมพ์ ${items.length} ดวง (ขนาด QR ${mm} mm)</button></div>
+          <div class="page">${cardsHtml}</div>
+        </body></html>`);
+      printWin.document.close();
+      closeModal();
     }
 
     function showSharpQRModal(qrId, sharpCode, qrImg) {
@@ -10595,45 +10717,33 @@ function addMatReqCard() {
           </div>
         </div>
 
-        <div class="section-title"><i data-lucide="list" style="width:16px;"></i> ทะเบียนเครื่องมือวัด (${filtered.length})</div>
-        <div class="gantt-wrap" style="margin-bottom:20px;">
-          <table class="gantt-table" style="min-width:920px;">
+      <div class="section-title"><i data-lucide="history" style="width:16px;"></i> ประวัติการสอบเทียบ (${logs.length})</div>
+        <div class="gantt-wrap">
+          <table class="gantt-table" style="min-width:780px;">
             <thead>
               <tr>
+                <th>วันที่</th>
                 <th>รหัสเครื่องมือวัด</th>
-                <th>ชื่อเครื่องมือวัด</th>
-                <th>Serial No.</th>
-                <th>ช่วงการใช้งาน</th>
-                <th>จุดใช้งาน</th>
-                <th>สอบเทียบล่าสุด</th>
+                <th>Certificate No.</th>
+                <th>วันที่สอบเทียบล่าสุด</th>
                 <th>ครบกำหนด</th>
                 <th>สถานะ</th>
-                <th style="width:90px;">จัดการ</th>
+                <th>ใบรับรอง (PDF)</th>
               </tr>
             </thead>
             <tbody>
-              ${filtered.length === 0
-                ? '<tr><td colspan="9" style="padding:20px;color:var(--muted);">ยังไม่มีเครื่องมือวัด กด "+ เพิ่ม → + เพิ่มเครื่องมือวัด" ได้เลยครับ</td></tr>'
-                : filtered.map(i => {
-                    const st = getInstrumentStatus(i);
-                    const escCode = String(i.code || '').replace(/'/g, "\\'");
-                    return `<tr>
-                      <td><b>${i.code}</b></td>
-                      <td style="text-align:left;padding-left:10px;">${i.name}</td>
-                      <td>${i.serialNo || '-'}</td>
-                      <td>${i.range || '-'}</td>
-                      <td>${i.location || '-'}</td>
-                      <td>${i.lastCal || '-'}</td>
-                      <td>${i.nextDue || '-'}</td>
-                      <td><span class="badge ${st.cls}">${st.label}</span></td>
-                      <td>
-                        <button class="btn btn-sm" style="padding:4px 10px;font-size:12px;"
-                                onclick="openEditInstrumentModal('${escCode}')">
-                          แก้ไข
-                        </button>
-                      </td>
-                    </tr>`;
-                  }).join('')}
+              ${logs.length === 0
+                ? '<tr><td colspan="7" style="padding:20px;color:var(--muted);">ยังไม่มีประวัติการสอบเทียบ</td></tr>'
+                : logs.map(l => `
+                  <tr>
+                    <td>${l.logDate || '-'}</td>
+                    <td><b>${l.code}</b></td>
+                    <td>${l.certNo || '-'}</td>
+                    <td>${l.calDate || '-'}</td>
+                    <td>${l.nextDue || '-'}</td>
+                    <td><span class="badge ${l.result==='ผ่าน'?'done':'overdue'}">${l.result || 'ผ่าน'}</span></td>
+                    <td>${l.certUrl ? `<a href="${l.certUrl}" target="_blank" rel="noopener" class="btn btn-sm" style="padding:3px 8px;font-size:11px;">เปิด PDF</a>` : '-'}</td>
+                  </tr>`).join('')}
             </tbody>
           </table>
         </div>
@@ -10642,7 +10752,13 @@ function addMatReqCard() {
         <div class="gantt-wrap">
           <table class="gantt-table" style="min-width:650px;">
             <thead>
-              <tr><th>วันที่</th><th>รหัสเครื่องมือวัด</th><th>วันที่สอบเทียบล่าสุด</th><th>ครบกำหนด</th><th>สถานะ</th></tr>
+              <tr>
+                <th>วันที่</th>
+                <th>รหัสเครื่องมือวัด</th>
+                <th>วันที่สอบเทียบล่าสุด</th>
+                <th>ครบกำหนด</th>
+                <th>สถานะ</th>
+              </tr>
             </thead>
             <tbody>
               ${logs.length === 0
@@ -10699,27 +10815,7 @@ function openAddInstrumentModal() {
       renderView();
     }
 
-    function openAddCalLogModal() {
-      const today = new Date().toISOString().slice(0, 10);
-      const opts = (state.instruments || []).map(i => `<option value="${i.code}">${i.code} · ${i.name}</option>`).join('');
-      if (!opts) { alert('กรุณาเพิ่มเครื่องมือวัดก่อนบันทึกการสอบเทียบครับ'); return; }
-      openModal(`
-        <h3 style="margin-top:0;">+ เพิ่มการสอบเทียบ</h3>
-        <form onsubmit="submitAddCalLog(event)">
-          <div class="field"><label>เลือกเครื่องมือวัด</label><select name="code" required>${opts}</select></div>
-          <div class="pr-form-grid">
-            <div class="field"><label>วันที่สอบเทียบล่าสุด</label><input type="date" name="calDate" value="${today}" required></div>
-            <div class="field"><label>ครบกำหนดครั้งถัดไป</label><input type="date" name="nextDue" required></div>
-          </div>
-          <div class="field">
-            <label>ผลการสอบเทียบ</label>
-            <select name="result"><option value="ผ่าน">ผ่าน</option><option value="ไม่ผ่าน">ไม่ผ่าน</option></select>
-          </div>
-          <button type="submit" class="btn btn-primary" style="width:100%;">บันทึกการสอบเทียบ</button>
-        </form>`);
-    }
-    
-    function openEditInstrumentModal(code) {
+function openEditInstrumentModal(code) {
       const inst = (state.instruments || []).find(i => String(i.code) === String(code));
       if (!inst) { alert('ไม่พบข้อมูลเครื่องมือวัดครับ'); return; }
       const escCode = String(inst.code || '').replace(/'/g, "\\'");
@@ -10754,6 +10850,31 @@ function openAddInstrumentModal() {
           </div>
         </form>`);
     }
+    
+      function openAddCalLogModal() {
+      const today = new Date().toISOString().slice(0, 10);
+      const opts = (state.instruments || []).map(i => `<option value="${i.code}">${i.code} · ${i.name}</option>`).join('');
+      if (!opts) { alert('กรุณาเพิ่มเครื่องมือวัดก่อนบันทึกการสอบเทียบครับ'); return; }
+      openModal(`
+        <h3 style="margin-top:0;">+ เพิ่มการสอบเทียบ</h3>
+        <form onsubmit="submitAddCalLog(event)">
+          <div class="field"><label>เลือกเครื่องมือวัด</label><select name="code" required>${opts}</select></div>
+          <div class="field"><label>Certificate No.</label><input name="certNo" placeholder="เช่น CERT-2026-0042"></div>
+          <div class="pr-form-grid">
+            <div class="field"><label>วันที่สอบเทียบล่าสุด</label><input type="date" name="calDate" value="${today}" required></div>
+            <div class="field"><label>ครบกำหนดครั้งถัดไป</label><input type="date" name="nextDue" required></div>
+          </div>
+          <div class="field">
+            <label>ผลการสอบเทียบ</label>
+            <select name="result"><option value="ผ่าน">ผ่าน</option><option value="ไม่ผ่าน">ไม่ผ่าน</option></select>
+          </div>
+          <div class="field">
+            <label>แนบใบรับรองการสอบเทียบ (ไฟล์ PDF, ไม่เกิน 5MB)</label>
+            <input type="file" id="calCertPdfFile" accept="application/pdf">
+          </div>
+          <button type="submit" class="btn btn-primary" style="width:100%;">บันทึกการสอบเทียบ</button>
+        </form>`);
+    }
 
     function submitEditInstrument(e, oldCode) {
       e.preventDefault();
@@ -10774,17 +10895,52 @@ function openAddInstrumentModal() {
       renderView();
     }
     
-    function submitAddCalLog(e) {
+function submitAddCalLog(e) {
       e.preventDefault();
       const d = Object.fromEntries(new FormData(e.target));
       d.logDate = new Date().toISOString().slice(0, 10);
-      state.calLogs.push(d);
-      const inst = state.instruments.find(x => x.code === d.code);
-      if (inst) { inst.lastCal = d.calDate; inst.nextDue = d.nextDue; }
-      localStorage.setItem('rh_calLogs', JSON.stringify(state.calLogs));
-      localStorage.setItem('rh_instruments', JSON.stringify(state.instruments));
-      closeModal();
-      renderView();
+      d.certUrl = '';
+
+      const saveLogLocal = () => {
+        state.calLogs.push(d);
+        const inst = state.instruments.find(x => x.code === d.code);
+        if (inst) { inst.lastCal = d.calDate; inst.nextDue = d.nextDue; }
+        localStorage.setItem('rh_calLogs', JSON.stringify(state.calLogs));
+        localStorage.setItem('rh_instruments', JSON.stringify(state.instruments));
+        showLoader(false);
+        renderView();
+      };
+
+      const fileInput = document.getElementById('calCertPdfFile');
+      const file = fileInput && fileInput.files ? fileInput.files[0] : null;
+      if (file) {
+        if (file.size > 5 * 1024 * 1024) { alert('ไฟล์ PDF ต้องมีขนาดไม่เกิน 5MB ครับ'); return; }
+        closeModal();
+        showLoader(true, 'กำลังอัปโหลดใบรับรอง PDF....');
+        const reader = new FileReader();
+        reader.onload = function(evt) {
+          google.script.run
+            .withSuccessHandler(res => {
+              if (res && res.fileUrl) d.certUrl = res.fileUrl;
+              saveLogLocal();
+            })
+            .withFailureHandler(err => {
+              showLoader(false);
+              alert('อัปโหลดใบรับรองไม่สำเร็จ: ' + err.message);
+            })
+            .uploadCalCertPDF({
+              code: d.code,
+              certNo: d.certNo,
+              fileName: file.name,
+              mimeType: file.type || 'application/pdf',
+              fileData: evt.target.result.split(',')[1]
+            });
+        };
+        reader.readAsDataURL(file);
+      } else {
+        closeModal();
+        saveLogLocal();
+      }
     }
 
     // ===== 2. หน้าการตรวจวัด (การ์ดหมวด + เพิ่มหมวด + กรองรายเดือน/ไตรมาส/ครึ่งปี/รายปี) =====
@@ -10927,10 +11083,10 @@ function openAddInstrumentModal() {
       const cats = [
         { k: 'all', lbl: 'ทั้งหมด' },
         { k: 'QM',  lbl: 'QM Quality Manual' },
-        { k: 'QP',  lbl: 'QP Procudure' },
+        { k: 'QP',  lbl: 'QP Procedure' },
         { k: 'WI',  lbl: 'WI Work Instruction' },
         { k: 'FM',  lbl: 'FM Form' },
-        { k: 'EXT', lbl: 'EXT External Docuement' }
+        { k: 'EXT', lbl: 'EXT External Document' }
       ];
 
       const cntActive = docs.filter(d => (d.Status || 'Active') === 'Active').length;
