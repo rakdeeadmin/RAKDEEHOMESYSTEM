@@ -702,7 +702,14 @@
   <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
 </head>
 <body>
-  <div id="loader">RAKDEE HOME MANAGEMENT SYSTEM LOADING.......</div>
+  <div id="smartLoader">
+    <div class="cute-loader-card">
+      <div class="cute-bounce" id="smartLoaderIcon">⚙️</div>
+      <div class="cute-loader-text" id="smartLoaderText">กำลังโหลดข้อมูล...</div>
+      <div class="cute-loader-sub">RAKDEE HOME SYSTEM Loading......</div>
+      <div class="cute-bar-wrap"><div class="cute-bar-fill"></div></div>
+    </div>
+  </div>
 
   <header class="topbar">
     <div class="brand">
@@ -3544,15 +3551,8 @@ let pmSelectedFiles = [];
             </div>
           </div>
         </div>
-        <div id="smartLoader">
-    <div class="cute-loader-card">
-      <div class="cute-bounce" id="smartLoaderIcon">⚙️</div>
-      <div class="cute-loader-text" id="smartLoaderText">กำลังโหลดข้อมูล...</div>
-      <div class="cute-loader-sub">รอแป๊บเดียวนะครับ ระบบไม่ได้ค้าง 😊</div>
-      <div class="cute-bar-wrap"><div class="cute-bar-fill"></div></div>
-    </div>
-  </div>
         
+      
       </body>
       </html>`;
 
@@ -11332,164 +11332,7 @@ function openAddInstrumentModal() {
       printWin.document.close();
     }
 
-    function getStickerDim() {
-      const val = document.getElementById('stkSize')?.value || '100x70';
-      if (val === '30x20') return { w: 30, h: 20 };
-      if (val === '32x20') return { w: 32, h: 20 };
-      if (val === '100x70') return { w: 100, h: 70 };
-      return {
-        w: Math.max(15, Number(document.getElementById('stkW')?.value || 50)),
-        h: Math.max(10, Number(document.getElementById('stkH')?.value || 30))
-      };
-    }
-
-    function onStickerSizeChange() {
-      const isCustom = document.getElementById('stkSize')?.value === 'custom';
-      const box = document.getElementById('stkCustomSizeBox');
-      if (box) box.style.display = isCustom ? 'grid' : 'none';
-      updateStickerPreview();
-    }
-
-    function onStickerProdChange(rawCode) {
-      const key = String(rawCode || '').trim().toUpperCase();
-      const prod = (state.products || []).find(p => String(p.ProductCode || '').trim().toUpperCase() === key);
-      if (!prod) return;
-      document.getElementById('stkCode').value = prod.ProductCode || '';
-      document.getElementById('stkBarcode').value = prod.Barcode || prod.ProductCode || '';
-      window._stkExpMonths = Number(prod['Exp (month)'] || 0);
-      onStickerMfgChange();
-    }
-
-    function onStickerMfgChange() {
-      const mfgStr = document.getElementById('stkMfg')?.value;
-      const expEl = document.getElementById('stkExp');
-      const months = Number(window._stkExpMonths || 0);
-      if (mfgStr && expEl && months > 0) {
-        const d = new Date(mfgStr);
-        d.setMonth(d.getMonth() + months);
-        expEl.value = d.toISOString().slice(0, 10);
-      }
-      updateStickerPreview();
-    }
-
-    function fmtStkDate(iso) {
-      if (!iso) return '-';
-      const p = String(iso).split('-');
-      return p.length === 3 ? `${p[2]}/${p[1]}/${p[0]}` : iso;
-    }
-
-    function buildStickerInnerHtml(svgId, dim) {
-      const code = document.getElementById('stkCode')?.value || '';
-      const mfg = fmtStkDate(document.getElementById('stkMfg')?.value);
-      const exp = fmtStkDate(document.getElementById('stkExp')?.value);
-      const showBar = document.getElementById('stkShowBar')?.checked;
-      const showCode = document.getElementById('stkShowCode')?.checked;
-      const showMfg = document.getElementById('stkShowMfg')?.checked;
-      const showExp = document.getElementById('stkShowExp')?.checked;
-
-      const isSmall = dim.w <= 40 || dim.h <= 25;
-      const codeFont = isSmall ? '6.5pt' : '12pt';
-      const metaFont = isSmall ? '4.8pt' : '9pt';
-
-      return `
-        ${showBar ? `<svg id="${svgId}" style="width:100%;max-width:100%;display:block;margin:0 auto;"></svg>` : ''}
-        ${showCode ? `<div style="font-size:${codeFont};font-weight:700;line-height:1.15;margin-top:${isSmall?'1px':'3px'};text-align:center;color:#000;">${code}</div>` : ''}
-        ${(showMfg || showExp) ? `
-          <div style="font-size:${metaFont};line-height:1.2;margin-top:${isSmall?'1px':'2px'};text-align:center;color:#111;display:flex;justify-content:center;gap:${isSmall?'4px':'10px'};flex-wrap:wrap;">
-            ${showMfg ? `<span>ผลิต: ${mfg}</span>` : ''}
-            ${showExp ? `<span>ควรใช้ก่อน: ${exp}</span>` : ''}
-          </div>` : ''}`;
-    }
-
-    function renderBarcodeOnSvg(svgEl, val, dim) {
-      if (!svgEl || typeof JsBarcode === 'undefined' || !val) return;
-      const isSmall = dim.w <= 40 || dim.h <= 25;
-      try {
-        JsBarcode(svgEl, val, {
-          format: 'CODE128',
-          displayValue: false,
-          margin: 0,
-          width: isSmall ? 1.2 : 2.2,
-          height: isSmall ? Math.max(26, dim.h * 2.1) : Math.max(60, dim.h * 2.0)
-        });
-      } catch (e) {}
-    }
-
-    function updateStickerPreview() {
-      const box = document.getElementById('stkPreviewBox');
-      if (!box) return;
-      const dim = getStickerDim();
-      const barcodeVal = document.getElementById('stkBarcode')?.value.trim() || '';
-      box.style.width = dim.w + 'mm';
-      box.style.height = dim.h + 'mm';
-      box.innerHTML = buildStickerInnerHtml('stkPreviewSvg', dim);
-      renderBarcodeOnSvg(box.querySelector('#stkPreviewSvg'), barcodeVal, dim);
-    }
-
-    function printStickers() {
-      const dim = getStickerDim();
-      const qty = Math.max(1, Number(document.getElementById('stkQty')?.value || 1));
-      const barcodeVal = document.getElementById('stkBarcode')?.value.trim() || '';
-      const isSmall = dim.w <= 40 || dim.h <= 25;
-
-      const pagesHtml = Array.from({ length: qty }, (_, i) => `
-        <div class="label">
-          ${buildStickerInnerHtml(`bcs_${i}`, dim)}
-        </div>`).join('');
-
-      const printWin = window.open('', '_blank', 'width=520,height=600');
-      if (!printWin) { alert('กรุณาอนุญาต Pop-up เพื่อพิมพ์สติ๊กเกอร์ครับ'); return; }
-
-      printWin.document.open();
-      printWin.document.write(`
-        <!DOCTYPE html><html lang="th"><head><meta charset="UTF-8">
-        <title>พิมพ์สติ๊กเกอร์ ${dim.w}x${dim.h}mm</title>
-        <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;600;700&display=swap" rel="stylesheet">
-        <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"><\/script>
-        <style>
-          * { box-sizing: border-box; margin: 0; padding: 0; }
-          @page { size: ${dim.w}mm ${dim.h}mm; margin: 0; }
-          body { font-family: 'Noto Sans Thai', sans-serif; background: #fff; color: #000; }
-          .label {
-            width: ${dim.w}mm;
-            height: ${dim.h}mm;
-            padding: ${isSmall ? '1mm 1.5mm' : '3mm 4mm'};
-            display: flex;
-            flex-direction: column;
-            justify-content: center;
-            align-items: center;
-            overflow: hidden;
-            page-break-after: always;
-            break-after: page;
-          }
-          .label:last-child { page-break-after: auto; break-after: auto; }
-          svg { width: 100%; max-height: ${isSmall ? '11.5mm' : '42mm'}; }
-          .no-print { text-align: center; padding: 10px; background: #f1f5f9; border-bottom: 1px solid #cbd5e1; }
-          .no-print button { background: #0f2a4a; color: #fff; border: none; padding: 7px 18px; border-radius: 999px; font-family: inherit; cursor: pointer; }
-          @media print { .no-print { display: none; } }
-        </style></head><body>
-          <div class="no-print"><button onclick="window.print()">สั่งพิมพ์ ${qty} ดวง (${dim.w} x ${dim.h} mm)</button></div>
-          ${pagesHtml}
-          <script>
-            window.addEventListener('load', () => {
-              const val = ${JSON.stringify(barcodeVal)};
-              for (let i = 0; i < ${qty}; i++) {
-                const el = document.getElementById('bcs_' + i);
-                if (el && val && typeof JsBarcode !== 'undefined') {
-                  JsBarcode(el, val, {
-                    format: 'CODE128',
-                    displayValue: false,
-                    margin: 0,
-                    width: ${isSmall ? 1.2 : 2.2},
-                    height: ${isSmall ? Math.max(26, dim.h * 2.1) : Math.max(60, dim.h * 2.0)}
-                  });
-                }
-              }
-            });
-          <\/script>
-        </body></html>`);
-      printWin.document.close();
-    }
+ 
     initNav();
     refreshData();
 
