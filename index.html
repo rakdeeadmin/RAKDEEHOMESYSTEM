@@ -1265,9 +1265,15 @@ function renderView() {
                      onchange="state.orderDateFilter=this.value;renderView();">
               ${state.orderDateFilter ? `<button class="btn btn-sm" onclick="state.orderDateFilter='';renderView();">ล้างวันที่</button>` : ''}
             </div>
-            <button class="btn btn-sm" onclick="exportOrdersCSV()">
-              <i data-lucide="download" style="width:14px;"></i> ดาวน์โหลดรายงาน
-            </button>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button class="btn btn-sm" onclick="exportOrdersCSV()">
+                <i data-lucide="download" style="width:14px;"></i> CSV
+              </button>
+              <button class="btn btn-primary btn-sm" onclick="openOrdersPDFModal()">
+                <i data-lucide="file-text" style="width:14px;"></i> ดาวน์โหลด PDF
+              </button>
+            </div>
+            
           </div>
 
           <!-- ตารางคำสั่งซื้อ -->
@@ -3849,7 +3855,247 @@ let pmSelectedFiles = [];
       URL.revokeObjectURL(url);
     }
 
-// Helper อ่านไฟล์รูปเป็น Base64 แล้วส่งเข้า Apps Script
+    // ===== Helper ดึงเดือนและวันที่สั่งซื้อจากออเดอร์ (รองรับทั้งฟิลด์ OrderDate/CreatedAt หรือรหัส RDTR2611-...) =====
+    function getOrderMonthKey_(o) {
+      const rawDate = o.OrderDate || o.CreatedAt || '';
+      if (rawDate && /^\d{4}-\d{2}/.test(String(rawDate))) {
+        return String(rawDate).slice(0, 7); // YYYY-MM
+      }
+      // สำรอง: ดึง YYMM จากเลขที่คำสั่งซื้อ เช่น RDTR2611-001 -> 2026-11
+      const m = String(o.OrderID || '').match(/(\d{2})(\d{2})-/);
+      if (m) {
+        const yy = parseInt(m[1], 10);
+        const mm = m[2];
+        const yyyy = yy >= 60 ? (yy + 2500 - 543) : (2000 + yy);
+        if (Number(mm) >= 1 && Number(mm) <= 12) return `${yyyy}-${mm}`;
+      }
+      return '';
+    }
+
+    function getOrderDateSort_(o) {
+      const rawDate = o.OrderDate || o.CreatedAt || '';
+      if (rawDate) return String(rawDate).slice(0, 10);
+      const mk = getOrderMonthKey_(o);
+      return mk ? `${mk}-00` : String(o.OrderID || '');
+    }
+
+    function getOrderTypeCode_(orderId) {
+      const orderTypes = ['LT', 'BC', 'CJ', 'DIY', 'TR', 'TP', 'MI', 'Online'];
+      const id = String(orderId || '').trim().toUpperCase();
+      if (id.startsWith('PO')) return 'Online';
+      const code2 = id.slice(2, 4);
+      return orderTypes.includes(code2) ? code2 : 'อื่นๆ';
+    }
+
+    function openOrdersPDFModal() {
+      const orderTypes = ['LT', 'BC', 'CJ', 'DIY', 'TR', 'TP', 'MI', 'Online'];
+      const curMonth = new Date().toISOString().slice(0, 7);
+
+      openModal(`
+        <h3 style="margin-top:0;font-size:18px;">ดาวน์โหลดรายงานคำสั่งซื้อ (PDF)</h3>
+        <div class="item-sub" style="margin-bottom:12px;">จัดหน้า A4 แนวนอน สวยคมชัด พร้อมส่งต่อในกลุ่มไลน์</div>
+        <form onsubmit="generateOrdersPDF(event)">
+          <div class="field">
+            <label>ประเภทคำสั่งซื้อ</label>
+            <select name="OrderType">
+              <option value="all">ทุกประเภทงาน</option>
+              ${orderTypes.map(t => `<option value="${t}" ${state.orderTypeFilter === t ? 'selected' : ''}>${t}</option>`).join('')}
+            </select>
+          </div>
+          <div class="field">
+            <label>เดือนที่สั่งซื้อ (เว้นว่าง = ทุกเดือน)</label>
+            <input type="month" name="OrderMonth" value="${curMonth}">
+          </div>
+          <div class="pr-form-grid">
+            <div class="field">
+              <label>เรียงลำดับตาม</label>
+              <select name="SortBy">
+                <option value="orderDate">วันที่สั่งซื้อ</option>
+                <option value="dueDate">กำหนดส่ง</option>
+                <option value="product">ชื่อสินค้า</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>ทิศทางการเรียง</label>
+              <select name="SortDir">
+                <option value="asc">น้อย → มาก (เก่า → ใหม่)</option>
+                <option value="desc">มาก → น้อย (ใหม่ → เก่า)</option>
+              </select>
+            </div>
+          </div>
+          <button type="submit" class="btn btn-primary" style="width:100%;font-size:15px;padding:11px;margin-top:6px;">
+            <i data-lucide="printer" style="width:16px;"></i> สร้างรายงาน PDF / สั่งพิมพ์
+          </button>
+        </form>`);
+      if (typeof lucide !== 'undefined') lucide.createIcons();
+    }
+
+    function generateOrdersPDF(e) {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const typeFilter = fd.get('OrderType') || 'all';
+      const monthFilter = fd.get('OrderMonth') || '';
+      const sortBy = fd.get('SortBy') || 'orderDate';
+      const sortDir = fd.get('SortDir') === 'desc' ? -1 : 1;
+
+      const filtered = (state.orders || []).filter(o => {
+        const tp = getOrderTypeCode_(o.OrderID);
+        const matchType = typeFilter === 'all' || tp === typeFilter;
+        const matchMonth = !monthFilter || getOrderMonthKey_(o) === monthFilter;
+        return matchType && matchMonth;
+      });
+
+      if (filtered.length === 0) {
+        alert('ไม่พบคำสั่งซื้อตามเงื่อนไขที่เลือกครับ');
+        return;
+      }
+
+      filtered.sort((a, b) => {
+        let va = '', vb = '';
+        if (sortBy === 'dueDate') {
+          va = String(a.DueDate || '9999-99-99');
+          vb = String(b.DueDate || '9999-99-99');
+        } else if (sortBy === 'product') {
+          va = String(a.Product || '');
+          vb = String(b.Product || '');
+        } else {
+          va = getOrderDateSort_(a);
+          vb = getOrderDateSort_(b);
+        }
+        return va.localeCompare(vb, 'th', { numeric: true }) * sortDir;
+      });
+
+      const sumQty = filtered.reduce((s, o) => s + Number(o.TotalQty || 0), 0);
+      const sumAmt = filtered.reduce((s, o) => s + (Number(o.TotalQty || 0) * Number(o.UnitPrice || 0)), 0);
+      const doneCnt = filtered.filter(o => o.Status === 'เสร็จสิ้น').length;
+      const sortLabels = { orderDate: 'วันที่สั่งซื้อ', dueDate: 'กำหนดส่ง', product: 'ชื่อสินค้า' };
+      const thaiMonths = ['มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'];
+      const monthText = monthFilter
+        ? `${thaiMonths[parseInt(monthFilter.slice(5, 7), 10) - 1]} ${parseInt(monthFilter.slice(0, 4), 10) + 543}`
+        : 'ทุกเดือน';
+      const today = new Date().toISOString().slice(0, 10);
+
+      const rowsHtml = filtered.map((o, idx) => {
+        const tp = getOrderTypeCode_(o.OrderID);
+        const qty = Number(o.TotalQty || 0);
+        const price = Number(o.UnitPrice || 0);
+        const amt = qty * price;
+        const ordDate = getOrderDateSort_(o).endsWith('-00') ? getOrderMonthKey_(o) : getOrderDateSort_(o);
+        const st = o.Status || 'กำลังดำเนินการ';
+        const stColor = st === 'เสร็จสิ้น' ? '#059669' : (st === 'ยกเลิก' ? '#dc2626' : (st === 'ค้างส่ง' ? '#b91c1c' : '#2563eb'));
+        const stBg = st === 'เสร็จสิ้น' ? '#ecfdf5' : (st === 'ยกเลิก' ? '#fef2f2' : (st === 'ค้างส่ง' ? '#fee2e2' : '#eff6ff'));
+
+        return `
+          <tr>
+            <td style="text-align:center;color:#64748b;">${idx + 1}</td>
+            <td style="text-align:center;font-size:10px;">${ordDate || '-'}</td>
+            <td>
+              <div style="font-weight:700;color:#0f172a;">${o.OrderID}</div>
+              <div style="font-size:9.5px;color:#475569;">${o.Customer || '-'}</div>
+            </td>
+            <td style="text-align:center;">
+              <span style="display:inline-block;padding:2px 7px;border-radius:999px;font-size:9px;font-weight:700;background:#e0f2fe;color:#0369a1;">${tp}</span>
+            </td>
+            <td>
+              <div style="font-weight:600;color:#0f172a;">${o.Product || '-'}</div>
+              ${o.Color ? `<div style="font-size:9.5px;color:#64748b;">สี/รายละเอียด: ${o.Color}</div>` : ''}
+            </td>
+            <td style="text-align:right;font-weight:700;">${qty.toLocaleString()}</td>
+            <td style="text-align:right;color:#475569;">${price.toLocaleString('th-TH', { minimumFractionDigits: 2 })}</td>
+            <td style="text-align:right;font-weight:700;color:#0f2a4a;">${amt.toLocaleString('th-TH', { minimumFractionDigits: 2 })}</td>
+            <td style="text-align:center;font-weight:600;color:#b45309;">${o.DueDate || '-'}</td>
+            <td style="text-align:center;">
+              <span style="display:inline-block;padding:2px 8px;border-radius:999px;font-size:9px;font-weight:700;background:${stBg};color:${stColor};">${st}</span>
+            </td>
+          </tr>`;
+      }).join('');
+
+      const printWin = window.open('', '_blank', 'width=1120,height=800');
+      if (!printWin) { alert('กรุณาอนุญาต Pop-up เพื่อเปิดหน้ารายงาน PDF ครับ'); return; }
+
+      printWin.document.open();
+      printWin.document.write(`
+        <!DOCTYPE html><html lang="th"><head><meta charset="UTF-8">
+        <title>รายงานคำสั่งซื้อ - ${monthText} (${typeFilter === 'all' ? 'ทุกประเภท' : typeFilter})</title>
+        <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;600;700;800&display=swap" rel="stylesheet">
+        <style>
+          * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+          @page { size: A4 landscape; margin: 10mm; }
+          body { font-family: 'Noto Sans Thai', sans-serif; margin: 0; padding: 16px; background: #e2e8f0; color: #0f172a; }
+          .page { background: #fff; padding: 18px 20px; border-radius: 10px; box-shadow: 0 6px 24px rgba(15, 23, 42, 0.12); }
+          .header { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 3px solid #0f2a4a; padding-bottom: 10px; margin-bottom: 12px; }
+          .brand { font-size: 11px; font-weight: 700; color: #2563eb; letter-spacing: 0.5px; text-transform: uppercase; }
+          h1 { font-size: 20px; margin: 2px 0 0; color: #0f2a4a; }
+          .meta { text-align: right; font-size: 10.5px; color: #334155; line-height: 1.6; }
+          .kpi-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 12px; }
+          .kpi { border-radius: 8px; padding: 9px 12px; border: 1px solid #e2e8f0; background: #f8fafc; }
+          .kpi-lbl { font-size: 9.5px; color: #64748b; font-weight: 600; }
+          .kpi-val { font-size: 17px; font-weight: 800; color: #0f2a4a; margin-top: 2px; }
+          table { width: 100%; border-collapse: collapse; font-size: 10.5px; }
+          thead { display: table-header-group; }
+          th { background: #0f2a4a; color: #fff; padding: 7px 6px; border: 1px solid #0f2a4a; font-weight: 600; font-size: 10px; }
+          td { border: 1px solid #e2e8f0; padding: 6px; vertical-align: middle; }
+          tbody tr:nth-child(even) td { background: #f8fafc; }
+          tr { page-break-inside: avoid; break-inside: avoid; }
+          .total-row td { background: #eef2ff !important; font-weight: 800; color: #0f2a4a; font-size: 11px; border-top: 2px solid #0f2a4a; }
+          .no-print { text-align: center; margin-bottom: 12px; }
+          .btn-p { background: #0f2a4a; color: #fff; border: none; padding: 9px 24px; border-radius: 999px; font-family: inherit; font-size: 13px; font-weight: 600; cursor: pointer; box-shadow: 0 4px 12px rgba(15, 42, 74, 0.25); }
+          @media print { body { background: #fff; padding: 0; } .page { padding: 0; box-shadow: none; border-radius: 0; } .no-print { display: none; } }
+        </style></head><body>
+          <div class="no-print">
+            <button class="btn-p" onclick="window.print()">สั่งพิมพ์ / บันทึกเป็น PDF (A4 แนวนอน)</button>
+          </div>
+          <div class="page">
+            <div class="header">
+              <div>
+                <div class="brand">RAKDEE HOME MANAGEMENT SYSTEM (SmartOpsRH)</div>
+                <h1>รายงานสรุปคำสั่งซื้อ (Orders Summary Report)</h1>
+              </div>
+              <div class="meta">
+                <div><b>ประเภทงาน:</b> ${typeFilter === 'all' ? 'ทุกประเภท' : typeFilter}  |  <b>เดือน:</b> ${monthText}</div>
+                <div><b>เรียงตาม:</b> ${sortLabels[sortBy]} (${sortDir === 1 ? 'น้อย → มาก' : 'มาก → น้อย'})  |  <b>พิมพ์เมื่อ:</b> ${today}</div>
+              </div>
+            </div>
+
+            <div class="kpi-row">
+              <div class="kpi"><div class="kpi-lbl">จำนวนคำสั่งซื้อทั้งหมด</div><div class="kpi-val">${filtered.length.toLocaleString()} รายการ</div></div>
+              <div class="kpi"><div class="kpi-lbl">จำนวนสินค้ารวม</div><div class="kpi-val" style="color:#2563eb;">${sumQty.toLocaleString()} ชิ้น</div></div>
+              <div class="kpi"><div class="kpi-lbl">มูลค่ารวมทั้งหมด</div><div class="kpi-val" style="color:#059669;">${sumAmt.toLocaleString('th-TH', { minimumFractionDigits: 2 })} ฿</div></div>
+              <div class="kpi"><div class="kpi-lbl">ส่งมอบเสร็จสิ้นแล้ว</div><div class="kpi-val" style="color:#0f2a4a;">${doneCnt} / ${filtered.length}</div></div>
+            </div>
+
+            <table>
+              <thead>
+                <tr>
+                  <th style="width:32px;">No.</th>
+                  <th style="width:74px;">วันที่สั่ง</th>
+                  <th style="width:130px;text-align:left;">คำสั่งซื้อ / ลูกค้า</th>
+                  <th style="width:54px;">ประเภท</th>
+                  <th style="text-align:left;">สินค้า / รายละเอียด</th>
+                  <th style="width:62px;text-align:right;">จำนวน</th>
+                  <th style="width:74px;text-align:right;">ราคา/หน่วย</th>
+                  <th style="width:88px;text-align:right;">รวมเงิน (฿)</th>
+                  <th style="width:74px;">กำหนดส่ง</th>
+                  <th style="width:88px;">สถานะ</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${rowsHtml}
+                <tr class="total-row">
+                  <td colspan="5" style="text-align:right;">รวมทั้งสิ้น (${filtered.length} รายการ)</td>
+                  <td style="text-align:right;">${sumQty.toLocaleString()}</td>
+                  <td></td>
+                  <td style="text-align:right;">${sumAmt.toLocaleString('th-TH', { minimumFractionDigits: 2 })}</td>
+                  <td colspan="2"></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </body></html>`);
+      printWin.document.close();
+      closeModal();
+    }
+
 // Helper ย่อขนาดและบีบอัดรูปภาพอัตโนมัติก่อนส่งเข้า Apps Script (แก้ปัญหารูปใหญ่เกินไป)
     function compressImageToBase64(file, maxSize = 1280, quality = 0.75) {
       return new Promise((resolve, reject) => {
