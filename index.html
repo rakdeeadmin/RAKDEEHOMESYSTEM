@@ -11729,6 +11729,8 @@ function submitAddCalLog(e) {
       // ส่งไปเรนเดอร์เฉพาะการ์ดที่เลือก
       if (curTab === 'นโยบาย') {
         html += renderISOPolicyCard(allQms);
+       } else if (curTab === 'นัดหมายการประชุม') {
+        html += renderISOMeetingCard(allQms);
       } else if (curTab === 'การประเมินความเสี่ยง') {
         html += renderISORiskCard(allQms);
       } else if (curTab === 'วัตถุประสงค์คุณภาพและติดตามผล (KPI)') {
@@ -12267,6 +12269,98 @@ function submitAddCalLog(e) {
         }
       }).getLogoBase64();
     }
+// =====================================================================
+    // การ์ดนัดหมายการประชุม (แยกฟอร์มเฉพาะ ใช้งานได้ทันที)
+    // =====================================================================
+    function renderISOMeetingCard(allQms) {
+      const list = allQms.filter(r => r.Category === 'นัดหมายการประชุม');
+      return `
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px;">
+          <div class="section-title" style="margin:0;"><i data-lucide="clock" style="width:16px;"></i> นัดหมายการประชุม (${list.length})</div>
+          <button class="btn btn-primary btn-sm" onclick="openMeetingModal()">
+            <i data-lucide="plus" style="width:14px;"></i> + นัดหมายการประชุม
+          </button>
+        </div>
+        ${list.length === 0
+          ? '<div class="glass-card item-card" style="text-align:center;color:var(--muted);padding:24px;">ยังไม่มีนัดหมายการประชุม กด "+ นัดหมายการประชุม" ด้านบนได้เลยครับ</div>'
+          : list.map(r => {
+              const j = parseQmsJson_(r.Detail);
+              const detailHtml = j
+                ? `<div><b>วันที่:</b> ${j.date || '-'} <b>เวลา:</b> ${j.time || '-'}</div>
+                   <div><b>สถานที่ / ลิงก์:</b> ${j.location || '-'}</div>
+                   <div><b>ผู้เข้าร่วม:</b> ${j.attendees || '-'}</div>
+                   <div style="white-space:pre-line;"><b>วาระ:</b> ${j.agenda || '-'}</div>`
+                : `<div style="white-space:pre-line;">${r.Detail || '-'}</div>`;
+              return `
+                <div class="glass-card item-card">
+                  <div class="item-top">
+                    <div style="flex:1;min-width:0;">
+                      <div class="item-title">[${r.Clause || '7.4'}] ${r.Title || '-'}</div>
+                      <div class="item-sub" style="margin-top:4px;line-height:1.6;">${detailHtml}</div>
+                      <div class="item-sub" style="margin-top:4px;">ผู้รับผิดชอบ: <b>${r.Owner || '-'}</b></div>
+                    </div>
+                    <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px;">
+                      <span class="badge ${r.Status==='เสร็จสิ้น'?'done':'soon'}">${r.Status || 'รอดำเนินการ'}</span>
+                      <button class="btn btn-sm" style="color:var(--red);padding:2px 8px;font-size:11px;" onclick="confirmDeleteQMS('${r.RecordID}')">ลบ</button>
+                    </div>
+                  </div>
+                </div>`;
+            }).join('')}`;
+    }
+
+    function openMeetingModal() {
+      const today = new Date().toISOString().slice(0, 10);
+      openModal(`
+        <h3 style="margin-top:0;">+ นัดหมายการประชุม</h3>
+        <form onsubmit="submitMeetingModal(event)">
+          <div class="field"><label>หัวข้อการประชุม</label><input name="title" required placeholder="เช่น ประชุมทบทวนฝ่ายบริหาร ครั้งที่ 1/2026"></div>
+          <div class="pr-form-grid">
+            <div class="field"><label>วันที่ประชุม</label><input type="date" name="date" value="${today}" required></div>
+            <div class="field"><label>เวลา</label><input type="time" name="time" value="09:00"></div>
+          </div>
+          <div class="field"><label>สถานที่ / ลิงก์ประชุม</label><input name="location" placeholder="เช่น ห้องประชุม 1 / Google Meet"></div>
+          <div class="field"><label>ผู้เข้าร่วม</label><input name="attendees" placeholder="เช่น ฝ่ายบริหาร, หัวหน้าแผนกทุกฝ่าย"></div>
+          <div class="field"><label>วาระการประชุม</label><textarea name="agenda" rows="3" required></textarea></div>
+          <div class="pr-form-grid">
+            <div class="field">
+              <label>สถานะ</label>
+              <select name="status">
+                <option value="รอดำเนินการ">รอดำเนินการ</option>
+                <option value="กำลังดำเนินการ">กำลังดำเนินการ</option>
+                <option value="เสร็จสิ้น">เสร็จสิ้น</option>
+              </select>
+            </div>
+            <div class="field"><label>ผู้รับผิดชอบ / ผู้นัดหมาย</label><input name="owner" required></div>
+          </div>
+          <button type="submit" class="btn btn-primary" style="width:100%;">บันทึกนัดหมายการประชุม</button>
+        </form>`);
+    }
+
+    function submitMeetingModal(e) {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const detail = JSON.stringify({
+        date: fd.get('date'),
+        time: fd.get('time'),
+        location: fd.get('location'),
+        attendees: fd.get('attendees'),
+        agenda: fd.get('agenda')
+      });
+      closeModal();
+      showLoader(true);
+      google.script.run
+        .withSuccessHandler(() => refreshData())
+        .withFailureHandler(err => { showLoader(false); alert('บันทึกไม่สำเร็จ: ' + err.message); })
+        .addQMSRecord({
+          Category: 'นัดหมายการประชุม',
+          Clause: '7.4',
+          Title: fd.get('title'),
+          Detail: detail,
+          Status: fd.get('status'),
+          Owner: fd.get('owner')
+        });
+    }
+    
   </script>
 </body>
 </html>
