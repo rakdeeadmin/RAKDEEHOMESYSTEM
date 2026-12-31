@@ -2363,57 +2363,8 @@ subHtml = `
             </div>
           </div>
           ${subHtml}`; 
-
-      } else if (state.activeTab === 'ISO') {
-        const allQms = state.qmsRecords || [];
-        const customCats = state.qmsCategories || [];
-
-        // รวมหมวดเริ่มต้น + หมวดที่ผู้ใช้เพิ่มเอง
-        const defaultCats = [
-          { CatID: 'KPI', GroupType: 'ISO9001', Clause: '6.2', Name: 'KPI / เป้าหมาย' },
-          { CatID: 'Risk', GroupType: 'ISO9001', Clause: '6.1', Name: 'ประเมินความเสี่ยง' },
-          { CatID: 'Audit', GroupType: 'ISO9001', Clause: '9-10', Name: 'Audit / CAR' },
-          { CatID: 'Sharp', GroupType: 'CUSTOMER', Clause: 'CSR-01', Name: 'ควบคุมของมีคม' },
-          { CatID: 'ForeignBody', GroupType: 'CUSTOMER', Clause: 'CSR-02', Name: 'สิ่งแปลกปลอม/แก้ว' },
-          { CatID: 'Complaint', GroupType: 'CUSTOMER', Clause: 'CSR-03', Name: 'ข้อร้องเรียนลูกค้า' }
-        ];
-        const allCats = [...defaultCats, ...customCats];
-
-        // ฟังก์ชันเรียงตามเลขข้อกำหนด (เช่น 4.1 -> 6.1 -> 6.2 -> 10.1)
-        const sortByClause = (a, b) =>
-          String(a.Clause || '').localeCompare(String(b.Clause || ''), 'th', { numeric: true });
-
-        if (state.isoMainTab === 'home') {
-          const isoCatIds = allCats.filter(c => c.GroupType === 'ISO9001').map(c => c.Name);
-          const custCatIds = allCats.filter(c => c.GroupType === 'CUSTOMER').map(c => c.Name);
-          const isoCount = allQms.filter(r => isoCatIds.includes(r.Category) || r.Category === 'ISO9001').length;
-          const custCount = allQms.filter(r => custCatIds.includes(r.Category) || r.Category === 'CUSTOMER').length;
-
-          view.innerHTML = `
-            <div class="section-title" style="margin-bottom:14px;">
-              <i data-lucide="shield-check" style="width:18px;"></i> ISO 9001 & Customer Requirement
-            </div>
-            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;">
-              <div class="glass-card item-card" style="cursor:pointer;padding:24px;text-align:center;"
-                   onclick="state.isoMainTab='ISO9001';state.isoSubTab='all';renderView();">
-                <div style="width:52px;height:52px;border-radius:16px;background:rgba(37,99,235,0.12);color:var(--blue);display:grid;place-items:center;margin:0 auto 12px;">
-                  <i data-lucide="award" style="width:28px;height:28px;"></i>
-                </div>
-                <div style="font-size:18px;font-weight:700;margin-bottom:6px;">ISO 9001 SYSTEM</div>
-                <div class="item-sub" style="margin-bottom:12px;">KPI, ประเมินความเสี่ยง, Internal Audit และข้อกำหนดที่คุณเพิ่มเอง</div>
-                <span class="badge doing">${isoCount} รายการ</span>
-              </div>
-
-              <div class="glass-card item-card" style="cursor:pointer;padding:24px;text-align:center;"
-                   onclick="state.isoMainTab='CUSTOMER';state.isoSubTab='all';renderView();">
-                <div style="width:52px;height:52px;border-radius:16px;background:rgba(217,119,6,0.12);color:var(--amber);display:grid;place-items:center;margin:0 auto 12px;">
-                  <i data-lucide="clipboard-check" style="width:28px;height:28px;"></i>
-                </div>
-                <div style="font-size:18px;font-weight:700;margin-bottom:6px;">CUSTOMER REQUIREMENT</div>
-                <div class="item-sub" style="margin-bottom:12px;">ควบคุมของมีคม, สิ่งแปลกปลอม, มาตรฐานลูกค้า และข้อกำหนดอื่น ๆ</div>
-                <span class="badge soon">${custCount} รายการ</span>
-              </div>
-            </div>`;
+        } else if (state.activeTab === 'ISO') {
+        view.innerHTML = renderISOView(q);
         } else {
           const isISO = state.isoMainTab === 'ISO9001';
           const pageTitle = isISO ? 'ISO 9001 SYSTEM' : 'CUSTOMER REQUIREMENT';
@@ -11753,7 +11704,272 @@ function submitAddCalLog(e) {
       printWin.document.close();
     }
 
- 
+    // ===== โมดูล ISO 9001 & Customer Requirement (ฉบับปรับปรุงใช้งานจริง) =====
+    const ISO_DEFAULT_CATS = [
+      // หมวด A: ระบบบริหารคุณภาพ & การวางแผน
+      { CatID: 'POLICY',     GroupType: 'ISO9001', Clause: '5.2',  Name: 'นโยบายคุณภาพ', icon: 'file-badge' },
+      { CatID: 'RISK',       GroupType: 'ISO9001', Clause: '6.1',  Name: 'การประเมินความเสี่ยง / โอกาส', icon: 'shield-alert' },
+      { CatID: 'KPI',        GroupType: 'ISO9001', Clause: '6.2',  Name: 'วัตถุประสงค์คุณภาพและติดตามผล (KPI)', icon: 'target' },
+      { CatID: 'QMS_PLAN',   GroupType: 'ISO9001', Clause: '6.3',  Name: 'แผนการดำเนินงานระบบบริหารคุณภาพ', icon: 'calendar-check-2' },
+      // หมวด B: การตรวจติดตาม, ข้อบกพร่อง และการประชุม
+      { CatID: 'IA_PLAN',    GroupType: 'ISO9001', Clause: '9.2',  Name: 'แผนการตรวจติดตามภายใน (Internal Audit Plan)', icon: 'calendar-range' },
+      { CatID: 'AUDITORS',   GroupType: 'ISO9001', Clause: '9.2',  Name: 'ผู้ตรวจติดตามภายใน', icon: 'users' },
+      { CatID: 'IA_CHECK',   GroupType: 'ISO9001', Clause: '9.2',  Name: 'รายการคำถามการตรวจติดตาม', icon: 'list-checks' },
+      { CatID: 'MEETING',    GroupType: 'ISO9001', Clause: '7.4',  Name: 'นัดหมายการประชุม', icon: 'clock' },
+      { CatID: 'NCR',        GroupType: 'ISO9001', Clause: '10.2', Name: 'ความไม่สอดคล้องและข้อบกพร่อง (Internal & External Audit)', icon: 'alert-octagon' },
+      { CatID: 'MR',         GroupType: 'ISO9001', Clause: '9.3',  Name: 'การประชุมทบทวนโดยฝ่ายบริหารคุณภาพ', icon: 'presentation' },
+      { CatID: 'MR_FOLLOW',  GroupType: 'ISO9001', Clause: '9.3',  Name: 'การติดตามผลการประชุมทบทวนโดยฝ่ายบริหารคุณภาพ', icon: 'check-square' },
+      // หมวด Customer Requirement
+      { CatID: 'Sharp',       GroupType: 'CUSTOMER', Clause: 'CSR-01', Name: 'ควบคุมของมีคม', icon: 'scissors' },
+      { CatID: 'ForeignBody', GroupType: 'CUSTOMER', Clause: 'CSR-02', Name: 'สิ่งแปลกปลอม/แก้ว', icon: 'eye' },
+      { CatID: 'Complaint',   GroupType: 'CUSTOMER', Clause: 'CSR-03', Name: 'ข้อร้องเรียนลูกค้า', icon: 'message-square-warning' }
+    ];
+
+    function renderISOView(q = '') {
+      const allQms = state.qmsRecords || [];
+      const customCats = (state.qmsCategories || []).map(c => ({ ...c, icon: 'folder' }));
+      const allCats = [...ISO_DEFAULT_CATS, ...customCats];
+
+      const sortByClause = (a, b) =>
+        String(a.Clause || '').localeCompare(String(b.Clause || ''), 'th', { numeric: true });
+
+      // หน้า Home เลือกเข้า ISO 9001 หรือ Customer Requirement
+      if (state.isoMainTab === 'home') {
+        const isoCatNames = allCats.filter(c => c.GroupType === 'ISO9001').map(c => c.Name);
+        const custCatNames = allCats.filter(c => c.GroupType === 'CUSTOMER').map(c => c.Name);
+        const isoCount = allQms.filter(r => isoCatNames.includes(r.Category) || r.Category === 'ISO9001').length;
+        const custCount = allQms.filter(r => custCatNames.includes(r.Category) || r.Category === 'CUSTOMER').length;
+        const openNcr = allQms.filter(r => r.Category.includes('ความไม่สอดคล้อง') && !['ปิดแล้ว','สมบูรณ์','ผ่าน'].includes(r.Status)).length;
+
+        return `
+          <div class="section-title" style="margin-bottom:14px;">
+            <i data-lucide="shield-check" style="width:18px;"></i> ISO 9001 & Customer Requirement
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;">
+            <div class="glass-card item-card" style="cursor:pointer;padding:24px;text-align:center;"
+                 onclick="state.isoMainTab='ISO9001';state.isoSubTab='all';renderView();">
+              <div style="width:52px;height:52px;border-radius:16px;background:rgba(37,99,235,0.12);color:var(--blue);display:grid;place-items:center;margin:0 auto 12px;">
+                <i data-lucide="award" style="width:28px;height:28px;"></i>
+              </div>
+              <div style="font-size:18px;font-weight:700;margin-bottom:6px;">ISO 9001:2015 SYSTEM</div>
+              <div class="item-sub" style="margin-bottom:12px;">นโยบาย, ความเสี่ยง, KPI, Audit, NCR, นัดประชุม & Management Review</div>
+              <div style="display:flex;gap:6px;justify-content:center;flex-wrap:wrap;">
+                <span class="badge doing">${isoCount} รายการ</span>
+                ${openNcr > 0 ? `<span class="badge overdue">NCR เปิดอยู่ ${openNcr}</span>` : ''}
+              </div>
+            </div>
+
+            <div class="glass-card item-card" style="cursor:pointer;padding:24px;text-align:center;"
+                 onclick="state.isoMainTab='CUSTOMER';state.isoSubTab='all';renderView();">
+              <div style="width:52px;height:52px;border-radius:16px;background:rgba(217,119,6,0.12);color:var(--amber);display:grid;place-items:center;margin:0 auto 12px;">
+                <i data-lucide="clipboard-check" style="width:28px;height:28px;"></i>
+              </div>
+              <div style="font-size:18px;font-weight:700;margin-bottom:6px;">CUSTOMER REQUIREMENT</div>
+              <div class="item-sub" style="margin-bottom:12px;">ควบคุมของมีคม, สิ่งแปลกปลอม, ข้อร้องเรียนลูกค้า และข้อกำหนดอื่น ๆ</div>
+              <span class="badge soon">${custCount} รายการ</span>
+            </div>
+          </div>`;
+      }
+
+      const isISO = state.isoMainTab === 'ISO9001';
+      const pageTitle = isISO ? 'ISO 9001:2015 SYSTEM' : 'CUSTOMER REQUIREMENT';
+      const groupCats = allCats.filter(c => c.GroupType === state.isoMainTab).sort(sortByClause);
+      const groupCatNames = groupCats.map(c => c.Name);
+      const groupQms = allQms
+        .filter(r => groupCatNames.includes(r.Category) || r.Category === state.isoMainTab)
+        .sort(sortByClause);
+
+      const filteredQms = groupQms.filter(r => {
+        const matchCat = state.isoSubTab === 'all' || r.Category === state.isoSubTab;
+        const matchQ = !q || JSON.stringify(r).toLowerCase().includes(q);
+        return matchCat && matchQ;
+      });
+
+      // ถ้าผู้ใช้กดเข้ามาที่หมวด "การประชุมทบทวนโดยฝ่ายบริหารคุณภาพ (MR)" ให้โชว์กล่องสรุปวาระอัตโนมัติด้านบน
+      const mrAutoHtml = (state.isoSubTab === 'การประชุมทบทวนโดยฝ่ายบริหารคุณภาพ')
+        ? renderMRAutoSummaryHtml()
+        : '';
+
+      return `
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:8px;">
+          <div style="display:flex;align-items:center;gap:8px;">
+            <button class="btn btn-sm" onclick="state.isoMainTab='home';renderView();">
+              <i data-lucide="arrow-left" style="width:14px;"></i> กลับ
+            </button>
+            <div class="section-title" style="margin:0;">${pageTitle}</div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn btn-sm" onclick="openQMSCategoryModal('${state.isoMainTab}')">
+              <i data-lucide="folder-plus" style="width:14px;"></i> เพิ่มหมวดหมู่
+            </button>
+            <button class="btn btn-primary btn-sm" onclick="openQMSModalV2('${state.isoMainTab}')">
+              <i data-lucide="plus" style="width:14px;"></i> บันทึกรายการใหม่
+            </button>
+          </div>
+        </div>
+
+        <!-- การ์ดหมวดย่อย (เรียงตามข้อกำหนด) -->
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:16px;">
+          <div class="glass-card shortcut-card ${state.isoSubTab === 'all' ? 'active' : ''}"
+               style="${state.isoSubTab === 'all' ? 'border-color:var(--blue);background:var(--glass-strong);' : ''}"
+               onclick="state.isoSubTab='all';renderView();">
+            <i data-lucide="layers"></i>
+            <span>ทั้งหมด (${groupQms.length})</span>
+          </div>
+          ${groupCats.map(c => {
+            const cnt = groupQms.filter(x => x.Category === c.Name).length;
+            const escName = c.Name.replace(/'/g, "\\'");
+            return `
+              <div class="glass-card shortcut-card ${state.isoSubTab === c.Name ? 'active' : ''}"
+                   style="${state.isoSubTab === c.Name ? 'border-color:var(--blue);background:var(--glass-strong);' : ''};padding:12px 10px;"
+                   onclick="state.isoSubTab='${escName}';renderView();">
+                <span style="font-size:10px;font-weight:700;color:var(--blue);">[${c.Clause}]</span>
+                <span style="font-size:11.5px;line-height:1.3;">${c.Name}</span>
+                <span style="font-size:10px;color:var(--muted);">(${cnt})</span>
+              </div>`;
+          }).join('')}
+        </div>
+
+        ${mrAutoHtml}
+
+        <!-- รายการบันทึก -->
+        ${filteredQms.length === 0
+          ? '<div class="glass-card item-card" style="text-align:center;color:var(--muted);padding:28px;">ยังไม่มีรายการในหมวดนี้ กด "+ บันทึกรายการใหม่" ด้านบนได้เลยครับ</div>'
+          : filteredQms.map(r => {
+              const badgeCls = ['สมบูรณ์','ผ่าน','ปกติ','ปิดแล้ว','เสร็จสิ้น'].includes(r.Status) ? 'done'
+                : ['ไม่ผ่าน','สูญหาย','ชำรุด','เปิดอยู่ (CAR)'].includes(r.Status) ? 'overdue'
+                : 'soon';
+              const escId = String(r.RecordID || '').replace(/'/g, "\\'");
+              return `
+                <div class="glass-card item-card">
+                  <div class="item-top">
+                    <div style="flex:1;min-width:0;">
+                      <div class="item-title">[${r.Clause || '-'}] ${r.Title || '-'}</div>
+                      <div class="item-sub" style="margin-top:4px;white-space:pre-line;">${r.Detail || '-'}</div>
+                      <div class="item-sub" style="margin-top:6px;">
+                        หมวด: <b>${r.Category}</b> · ผู้รับผิดชอบ: <b>${r.Owner || '-'}</b> · อัปเดต: ${r.UpdatedAt || '-'}
+                      </div>
+                    </div>
+                    <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px;">
+                      <span class="badge ${badgeCls}">${r.Status || '-'}</span>
+                      <div style="display:flex;gap:4px;">
+                        <button class="btn btn-sm" style="padding:3px 8px;font-size:11px;" onclick="openQMSModalV2('${state.isoMainTab}','${escId}')">แก้ไข</button>
+                        <button class="btn btn-sm" style="padding:3px 8px;font-size:11px;color:var(--red);" onclick="confirmDeleteQMS('${escId}')">ลบ</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>`;
+            }).join('')}`;
+    }
+
+    // ===== สรุปวาระการประชุมทบทวนฝ่ายบริหาร (Management Review — ดึงข้อมูลจริงจากเว็บอัตโนมัติ) =====
+    function renderMRAutoSummaryHtml() {
+      const qms = state.qmsRecords || [];
+      const mrFollowOpen = qms.filter(r => r.Category === 'การติดตามผลการประชุมทบทวนโดยฝ่ายบริหารคุณภาพ' && !['ปิดแล้ว','เสร็จสิ้น','สมบูรณ์'].includes(r.Status)).length;
+      const ncrList = qms.filter(r => r.Category.includes('ความไม่สอดคล้อง'));
+      const ncrOpen = ncrList.filter(r => !['ปิดแล้ว','เสร็จสิ้น','สมบูรณ์','ผ่าน'].includes(r.Status)).length;
+      const riskList = qms.filter(r => r.Category.includes('ความเสี่ยง'));
+      const kpiList = qms.filter(r => r.Category.includes('KPI'));
+
+      const qcTotal = (state.qcLogs || []).length;
+      const qcFail = (state.qcLogs || []).filter(l => l.OverallResult !== 'ผ่าน').length;
+      const instDue = (state.instruments || []).filter(i => ['soon','overdue'].includes(getInstrumentStatus(i).key)).length;
+      const prodGood = (state.prodReports || []).filter(r => !r.Stage || r.Stage === 'PART').reduce((s, r) => s + Number(r.GoodQty || 0), 0);
+      const ordActive = (state.orders || []).filter(o => o.Status !== 'เสร็จสิ้น' && o.Status !== 'ยกเลิก').length;
+
+      return `
+        <div class="glass-card item-card" style="margin-bottom:16px;border-color:rgba(37,99,235,0.28);background:rgba(255,255,255,0.82);">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:6px;">
+            <b style="font-size:14px;color:var(--blue);">ข้อมูลวาระประชุมอัตโนมัติ (ดึงจากระบบ SmartOpsRH)</b>
+            <span class="badge doing">ISO 9001 ข้อ 9.3</span>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;font-size:12px;">
+            <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:8px 10px;">
+              <div style="color:var(--muted);">1. งานค้างประชุมครั้งก่อน</div>
+              <b style="font-size:15px;color:${mrFollowOpen>0?'var(--amber)':'var(--green)'};">${mrFollowOpen} รายการ</b>
+            </div>
+            <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:8px 10px;">
+              <div style="color:var(--muted);">2. คำสั่งซื้อกำลังดำเนินการ</div>
+              <b style="font-size:15px;color:var(--blue);">${ordActive} ออเดอร์</b>
+            </div>
+            <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:8px 10px;">
+              <div style="color:var(--muted);">3. ยอดผลิตงานดีสะสม (OK)</div>
+              <b style="font-size:15px;color:var(--green);">${prodGood.toLocaleString()} ชิ้น</b>
+            </div>
+            <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:8px 10px;">
+              <div style="color:var(--muted);">4. ผล QC ไม่ผ่าน / ทั้งหมด</div>
+              <b style="font-size:15px;color:${qcFail>0?'var(--red)':'var(--green)'};">${qcFail} / ${qcTotal}</b>
+            </div>
+            <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:8px 10px;">
+              <div style="color:var(--muted);">5. NCR / CAR เปิดอยู่</div>
+              <b style="font-size:15px;color:${ncrOpen>0?'var(--red)':'var(--green)'};">${ncrOpen} / ${ncrList.length}</b>
+            </div>
+            <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:8px 10px;">
+              <div style="color:var(--muted);">6. สอบเทียบใกล้ครบ/เลยกำหนด</div>
+              <b style="font-size:15px;color:${instDue>0?'var(--amber)':'var(--green)'};">${instDue} เครื่อง</b>
+            </div>
+            <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:8px 10px;">
+              <div style="color:var(--muted);">7. ความเสี่ยง / KPI ที่บันทึก</div>
+              <b style="font-size:15px;">${riskList.length} / ${kpiList.length} รายการ</b>
+            </div>
+          </div>
+          <div class="item-sub" style="margin-top:8px;">* สามารถกดปุ่ม <b>"+ บันทึกรายการใหม่"</b> เพื่อบันทึกมติที่ประชุมหรือข้อสั่งการจากผู้บริหารเพิ่มเติมได้ครับ</div>
+        </div>`;
+    }
+
+    // ===== Modal เพิ่ม / แก้ไขรายการ QMS =====
+    function openQMSModalV2(groupType = 'ISO9001', recordId = '') {
+      const existing = recordId ? (state.qmsRecords || []).find(r => String(r.RecordID) === String(recordId)) : null;
+      const customCats = (state.qmsCategories || []);
+      const allCats = [...ISO_DEFAULT_CATS, ...customCats]
+        .filter(c => c.GroupType === groupType)
+        .sort((a, b) => String(a.Clause || '').localeCompare(String(b.Clause || ''), 'th', { numeric: true }));
+
+      const defaultCat = existing ? existing.Category : (state.isoSubTab !== 'all' ? state.isoSubTab : (allCats[0]?.Name || ''));
+      const matchedCat = allCats.find(c => c.Name === defaultCat);
+
+      openModal(`
+        <h3 style="margin-top:0;">${existing ? 'แก้ไขรายการ' : 'เพิ่มรายการใหม่'} (${groupType === 'ISO9001' ? 'ISO 9001' : 'Customer Req.'})</h3>
+        <form onsubmit="submitQMSV2(event, '${recordId}')">
+          <div class="field">
+            <label>หมวดหมู่</label>
+            <select name="Category" required>
+              ${allCats.map(c => `<option value="${c.Name}" ${defaultCat === c.Name ? 'selected' : ''}>[${c.Clause}] ${c.Name}</option>`).join('')}
+            </select>
+          </div>
+          <div class="field"><label>ข้อกำหนด / Clause</label><input name="Clause" value="${existing ? (existing.Clause || '') : (matchedCat ? matchedCat.Clause : '')}" required></div>
+          <div class="field"><label>หัวข้อ / รายการ</label><input name="Title" value="${existing ? String(existing.Title || '').replace(/"/g, '"') : ''}" required placeholder="เช่น นัดประชุมทบทวนฝ่ายบริหาร ครั้งที่ 1/2026 หรือ NCR-001 (Internal Audit)"></div>
+          <div class="field"><label>รายละเอียด / แผนแก้ไข / กำหนดเสร็จ / แหล่งที่มา</label><textarea name="Detail" rows="4" required>${existing ? (existing.Detail || '') : ''}</textarea></div>
+          <div class="field">
+            <label>สถานะ</label>
+            <select name="Status">
+              ${['ปกติ','กำลังดำเนินการ','รอดำเนินการ','เปิดอยู่ (CAR)','รอทวนสอบ','ปิดแล้ว','สมบูรณ์','ผ่าน','ไม่ผ่าน'].map(st =>
+                `<option value="${st}" ${(existing ? existing.Status : 'ปกติ') === st ? 'selected' : ''}>${st}</option>`
+              ).join('')}
+            </select>
+          </div>
+          <div class="field"><label>ผู้รับผิดชอบ / ผู้ตรวจ</label><input name="Owner" value="${existing ? (existing.Owner || '') : ''}" required></div>
+          <button type="submit" class="btn btn-primary" style="width:100%;">${existing ? 'บันทึกการแก้ไข' : 'บันทึกรายการ'}</button>
+        </form>`);
+    }
+
+    function submitQMSV2(e, recordId) {
+      e.preventDefault();
+      const data = Object.fromEntries(new FormData(e.target));
+      closeModal(); showLoader(true);
+      if (recordId) {
+        data.RecordID = recordId;
+        google.script.run.withSuccessHandler(() => refreshData()).updateQMSRecord(data);
+      } else {
+        google.script.run.withSuccessHandler(() => refreshData()).addQMSRecord(data);
+      }
+    }
+
+    function confirmDeleteQMS(recordId) {
+      if (!confirm('ต้องการลบรายการนี้ใช่หรือไม่?')) return;
+      showLoader(true);
+      google.script.run.withSuccessHandler(() => refreshData()).deleteQMSRecord(recordId);
+    }
     initNav();
     refreshData();
 
