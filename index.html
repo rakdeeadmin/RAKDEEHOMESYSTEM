@@ -11738,6 +11738,9 @@ function submitAddCalLog(e) {
       } else if (curTab === 'แผนการดำเนินงานระบบบริหารคุณภาพ') {
         html += renderISOPlanCard(allQms);
       } else if (curTab === 'การตรวจติดตามภายใน') {
+        html += renderInternalAuditCard(allQms);
+      } else if (curTab === 'ความไม่สอดคล้อง (External Audit)') {
+        html += renderExternalAuditCard(allQms);
         html += `<div class="glass-card item-card" style="text-align:center;padding:30px;">
           <div class="item-title">การตรวจติดตามภายใน (4 ส่วน)</div>
           <div class="item-sub" style="margin-top:6px;">พร้อมลุยในชุดที่ 2 ต่อจากนี้ครับ (แผน → ชุดคำถาม → ตรวจจริง → ติดตามผล/5Why/CPAR)</div>
@@ -12256,6 +12259,522 @@ function submitAddCalLog(e) {
       if (!confirm('ต้องการลบรายการนี้ใช่หรือไม่?')) return;
       showLoader(true);
       google.script.run.withSuccessHandler(() => refreshData()).deleteQMSRecord(recordId);
+    }
+
+    // =====================================================================
+    // การตรวจติดตามภายใน (Internal Audit — 4 ส่วนครบวงจร)
+    // =====================================================================
+    function renderInternalAuditCard(allQms) {
+      const sub = state.iaSubTab || 'plan';
+      const plans = allQms.filter(r => r.Category === 'IA_PLAN');
+      const checklists = allQms.filter(r => r.Category === 'IA_CHECKLIST');
+      const audits = allQms.filter(r => r.Category === 'IA_RECORD');
+      const cpars = allQms.filter(r => r.Category === 'IA_CPAR');
+      const openCpar = cpars.filter(r => r.Status !== 'ปิดประเด็นแล้ว').length;
+
+      const tabs = [
+        { id: 'plan',      label: `1. แผนการตรวจ (${plans.length})` },
+        { id: 'checklist', label: `2. รายการคำถาม (${checklists.length})` },
+        { id: 'audit',     label: `3. ตรวจติดตามจริง (${audits.length})` },
+        { id: 'follow',    label: `4. ติดตามผล & CPAR (${openCpar} ค้าง)` }
+      ];
+
+      let body = '';
+      if (sub === 'plan') body = renderIAPlanSection(plans);
+      else if (sub === 'checklist') body = renderIAChecklistSection(checklists);
+      else if (sub === 'audit') body = renderIAAuditSection(audits, checklists);
+      else body = renderIAFollowSection(cpars);
+
+      return `
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px;">
+          ${tabs.map(t => `
+            <button class="btn btn-sm ${sub===t.id?'btn-primary':''}"
+                    onclick="state.iaSubTab='${t.id}';renderView();">${t.label}</button>
+          `).join('')}
+        </div>
+        ${body}`;
+    }
+
+    // ---------- ส่วนที่ 1: แผนการตรวจติดตาม ----------
+    function renderIAPlanSection(plans) {
+      return `
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+          <div class="section-title" style="margin:0;">แผนการตรวจติดตามภายใน</div>
+          <button class="btn btn-primary btn-sm" onclick="openIAPlanModal()">+ เพิ่มแผนการตรวจ</button>
+        </div>
+        <div class="gantt-wrap">
+          <table class="gantt-table" style="min-width:720px;">
+            <thead>
+              <tr><th>วันที่</th><th>เวลา</th><th>แผนกที่ตรวจ</th><th>สถานที่</th><th>ผู้ตรวจ</th><th>ผู้ถูกตรวจ</th><th>จัดการ</th></tr>
+            </thead>
+            <tbody>
+              ${plans.length === 0
+                ? '<tr><td colspan="7" style="padding:20px;color:var(--muted);">ยังไม่มีแผนการตรวจติดตาม</td></tr>'
+                : plans.map(r => {
+                    const j = parseQmsJson_(r.Detail) || {};
+                    return `<tr>
+                      <td><b>${j.date || '-'}</b></td>
+                      <td>${j.time || '-'}</td>
+                      <td><b>${j.dept || r.Title}</b></td>
+                      <td>${j.location || '-'}</td>
+                      <td>${j.auditor || r.Owner || '-'}</td>
+                      <td>${j.auditee || '-'}</td>
+                      <td><button class="btn btn-sm" style="color:var(--red);padding:2px 8px;font-size:11px;" onclick="confirmDeleteQMS('${r.RecordID}')">ลบ</button></td>
+                    </tr>`;
+                  }).join('')}
+            </tbody>
+          </table>
+        </div>`;
+    }
+
+    function openIAPlanModal() {
+      const today = new Date().toISOString().slice(0, 10);
+      openModal(`
+        <h3 style="margin-top:0;">+ แผนการตรวจติดตามภายใน</h3>
+        <form onsubmit="submitIAPlan(event)">
+          <div class="pr-form-grid">
+            <div class="field"><label>วันที่ตรวจ</label><input type="date" name="date" value="${today}" required></div>
+            <div class="field"><label>เวลา</label><input type="text" name="time" placeholder="เช่น 09:00 - 11:00" required></div>
+          </div>
+          <div class="field"><label>ตรวจแผนกไหน</label><input name="dept" required placeholder="เช่น ฝ่ายผลิต / คลังสินค้า / QC"></div>
+          <div class="field"><label>สถานที่</label><input name="location" required placeholder="เช่น ไลน์ผลิต A / ห้องประชุม 1"></div>
+          <div class="pr-form-grid">
+            <div class="field"><label>ใครตรวจ (Auditor)</label><input name="auditor" required></div>
+            <div class="field"><label>ใครถูกตรวจ (Auditee)</label><input name="auditee" required></div>
+          </div>
+          <button type="submit" class="btn btn-primary" style="width:100%;">บันทึกแผนการตรวจ</button>
+        </form>`);
+    }
+
+    function submitIAPlan(e) {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const detail = JSON.stringify({
+        date: fd.get('date'), time: fd.get('time'), dept: fd.get('dept'),
+        location: fd.get('location'), auditor: fd.get('auditor'), auditee: fd.get('auditee')
+      });
+      closeModal(); showLoader(true);
+      google.script.run.withSuccessHandler(() => refreshData()).addQMSRecord({
+        Category: 'IA_PLAN', Clause: '9.2', Title: `Audit แผนก ${fd.get('dept')}`,
+        Detail: detail, Status: 'ตามแผน', Owner: fd.get('auditor')
+      });
+    }
+
+    // ---------- ส่วนที่ 2: รายการคำถามการตรวจติดตาม (เพิ่มเป็นหมวด + หลายข้อได้พร้อมกัน) ----------
+    function renderIAChecklistSection(checklists) {
+      return `
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+          <div class="section-title" style="margin:0;">ชุดรายการคำถามการตรวจติดตาม</div>
+          <button class="btn btn-primary btn-sm" onclick="openIAChecklistModal()">+ เพิ่มชุดคำถามตรวจแผนก</button>
+        </div>
+        ${checklists.length === 0
+          ? '<div class="glass-card item-card" style="text-align:center;color:var(--muted);padding:24px;">ยังไม่มีชุดคำถาม กด "+ เพิ่มชุดคำถามตรวจแผนก" ได้เลยครับ</div>'
+          : checklists.map(c => {
+              const j = parseQmsJson_(c.Detail) || { groups: [] };
+              const totalQ = (j.groups || []).reduce((s, g) => s + (g.questions || []).length, 0);
+              return `
+                <div class="glass-card item-card">
+                  <div class="item-top">
+                    <div style="flex:1;">
+                      <div class="item-title">${c.Title} <span class="badge doing">${(j.groups||[]).length} หัวข้อ · ${totalQ} คำถาม</span></div>
+                      <div style="margin-top:8px;display:grid;gap:6px;">
+                        ${(j.groups || []).map(g => `
+                          <div style="background:rgba(248,250,252,0.9);border:1px solid #e2e8f0;border-radius:10px;padding:8px 10px;font-size:12px;">
+                            <b style="color:var(--blue);">${g.heading || 'หัวข้อ'}</b>
+                            <ul style="margin:4px 0 0;padding-left:18px;">
+                              ${(g.questions || []).map(q => `<li>${q}</li>`).join('')}
+                            </ul>
+                          </div>`).join('')}
+                      </div>
+                    </div>
+                    <button class="btn btn-sm" style="color:var(--red);padding:2px 8px;font-size:11px;" onclick="confirmDeleteQMS('${c.RecordID}')">ลบ</button>
+                  </div>
+                </div>`;
+            }).join('')}`;
+    }
+
+    function openIAChecklistModal() {
+      openModal(`
+        <h3 style="margin-top:0;">+ สร้างชุดคำถามการตรวจติดตาม</h3>
+        <form onsubmit="submitIAChecklist(event)">
+          <div class="field"><label>ชื่อชุดคำถาม / แผนกที่ตรวจ</label><input name="title" required placeholder="เช่น Checklist ฝ่ายผลิต (Production)"></div>
+          <div id="iaGroupsBox" style="display:grid;gap:10px;margin-bottom:10px;"></div>
+          <button type="button" class="btn btn-sm" style="width:100%;margin-bottom:12px;border-style:dashed;color:var(--blue);" onclick="addIAChecklistGroup()">
+            + เพิ่มหัวข้อ / ข้อกำหนด
+          </button>
+          <button type="submit" class="btn btn-primary" style="width:100%;">บันทึกชุดคำถาม</button>
+        </form>`);
+      addIAChecklistGroup();
+    }
+
+    function addIAChecklistGroup() {
+      const box = document.getElementById('iaGroupsBox');
+      if (!box) return;
+      const gDiv = document.createElement('div');
+      gDiv.className = 'ia-group-card';
+      gDiv.style.cssText = 'background:rgba(241,245,249,0.85);border:1px solid rgba(0,0,0,0.08);border-radius:12px;padding:10px;';
+      gDiv.innerHTML = `
+        <div style="display:flex;gap:6px;align-items:center;margin-bottom:8px;">
+          <input type="text" class="ia-group-heading" required placeholder="หัวข้อ / ข้อกำหนด เช่น 7.1.5 การสอบเทียบเครื่องมือวัด" style="flex:1;font-weight:600;">
+          <button type="button" class="btn btn-sm" style="color:var(--red);padding:4px 8px;" onclick="this.closest('.ia-group-card').remove()">✕</button>
+        </div>
+        <div class="ia-qs-box" style="display:grid;gap:6px;margin-bottom:6px;"></div>
+        <button type="button" class="btn btn-sm" style="padding:3px 10px;font-size:11px;" onclick="addIAQuestionRow(this.previousElementSibling)">+ เพิ่มรายการคำถาม</button>`;
+      box.appendChild(gDiv);
+      addIAQuestionRow(gDiv.querySelector('.ia-qs-box'));
+    }
+
+    function addIAQuestionRow(qsBox) {
+      if (!qsBox) return;
+      const r = document.createElement('div');
+      r.style.cssText = 'display:flex;gap:6px;align-items:center;';
+      r.innerHTML = `
+        <input type="text" class="ia-q-input" required placeholder="พิมพ์คำถามที่ใช้ตรวจ..." style="flex:1;padding:6px 10px;font-size:12.5px;">
+        <button type="button" class="btn btn-sm" style="color:var(--red);padding:2px 8px;" onclick="this.parentElement.remove()">✕</button>`;
+      qsBox.appendChild(r);
+    }
+
+    function submitIAChecklist(e) {
+      e.preventDefault();
+      const title = e.target.title.value.trim();
+      const groups = Array.from(e.target.querySelectorAll('.ia-group-card')).map(g => ({
+        heading: g.querySelector('.ia-group-heading').value.trim(),
+        questions: Array.from(g.querySelectorAll('.ia-q-input')).map(q => q.value.trim()).filter(Boolean)
+      })).filter(g => g.heading && g.questions.length > 0);
+      if (groups.length === 0) { alert('กรุณาเพิ่มอย่างน้อย 1 หัวข้อและ 1 คำถามครับ'); return; }
+      closeModal(); showLoader(true);
+      google.script.run.withSuccessHandler(() => refreshData()).addQMSRecord({
+        Category: 'IA_CHECKLIST', Clause: '9.2', Title: title, Detail: JSON.stringify({ groups }), Status: 'ใช้งานอยู่', Owner: 'QMR'
+      });
+    }
+
+    // ---------- ส่วนที่ 3: การตรวจติดตามภายใน (เลือกชุดคำถาม + ลงหลักฐาน + C/Minor/Major/Critical/Observe) ----------
+    function renderIAAuditSection(audits, checklists) {
+      return `
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+          <div class="section-title" style="margin:0;">บันทึกผลการตรวจติดตามภายใน</div>
+          <button class="btn btn-primary btn-sm" onclick="openIAAuditModal()">+ เพิ่มการตรวจติดตาม</button>
+        </div>
+        ${audits.length === 0
+          ? '<div class="glass-card item-card" style="text-align:center;color:var(--muted);padding:24px;">ยังไม่มีประวัติการตรวจติดตาม กด "+ เพิ่มการตรวจติดตาม" ได้เลยครับ</div>'
+          : [...audits].reverse().map(a => {
+              const j = parseQmsJson_(a.Detail) || { findings: [] };
+              const ncCount = (j.findings || []).filter(f => ['Minor','Major','Critical'].includes(f.grade)).length;
+              return `
+                <div class="glass-card item-card">
+                  <div class="item-top">
+                    <div style="flex:1;">
+                      <div class="item-title">${a.Title} <span class="badge ${ncCount>0?'overdue':'done'}">${ncCount>0 ? `พบ NC ${ncCount} ข้อ` : 'สอดคล้องทั้งหมด'}</span></div>
+                      <div class="item-sub">วันที่ตรวจ: <b>${j.date || a.UpdatedAt}</b> · ผู้ตรวจ: <b>${a.Owner || '-'}</b> · แผนก: <b>${j.dept || '-'}</b></div>
+                    </div>
+                    <button class="btn btn-sm" style="color:var(--red);padding:2px 8px;font-size:11px;" onclick="confirmDeleteQMS('${a.RecordID}')">ลบ</button>
+                  </div>
+                </div>`;
+            }).join('')}`;
+    }
+
+    function openIAAuditModal() {
+      const checklists = (state.qmsRecords || []).filter(r => r.Category === 'IA_CHECKLIST');
+      if (checklists.length === 0) { alert('กรุณาสร้าง "2. รายการคำถาม" ก่อนเริ่มตรวจจริงครับ'); return; }
+      const today = new Date().toISOString().slice(0, 10);
+      openModal(`
+        <h3 style="margin-top:0;">+ บันทึกการตรวจติดตามภายใน</h3>
+        <form onsubmit="submitIAAudit(event)">
+          <div class="field">
+            <label>เลือกชุดคำถาม (Checklist)</label>
+            <select name="checklistId" id="iaAuditClSelect" onchange="renderIAAuditQuestions(this.value)">
+              ${checklists.map(c => `<option value="${c.RecordID}">${c.Title}</option>`).join('')}
+            </select>
+          </div>
+          <div class="pr-form-grid">
+            <div class="field"><label>วันที่ตรวจ</label><input type="date" name="date" value="${today}" required></div>
+            <div class="field"><label>แผนกที่ถูกตรวจ</label><input name="dept" required placeholder="เช่น ฝ่ายผลิต"></div>
+          </div>
+          <div class="pr-form-grid">
+            <div class="field"><label>ผู้ตรวจ (Auditor)</label><input name="auditor" required></div>
+            <div class="field"><label>ผู้รับผิดชอบที่ถูกตรวจ</label><input name="auditee" required></div>
+          </div>
+          <div id="iaAuditQuestionsBox" style="display:grid;gap:10px;max-height:280px;overflow-y:auto;margin:10px 0;"></div>
+          <div class="item-sub" style="margin-bottom:10px;color:var(--amber);">* รายการที่เลือกเป็น <b>Minor / Major / Critical</b> จะถูกส่งเข้าส่วนที่ 4 (ติดตามผล & CPAR) อัตโนมัติ</div>
+          <button type="submit" class="btn btn-primary" style="width:100%;">บันทึกผลการตรวจติดตาม</button>
+        </form>`);
+      renderIAAuditQuestions(checklists[0].RecordID);
+    }
+
+    function renderIAAuditQuestions(checklistId) {
+      const box = document.getElementById('iaAuditQuestionsBox');
+      if (!box) return;
+      const cl = (state.qmsRecords || []).find(r => String(r.RecordID) === String(checklistId));
+      const j = cl ? (parseQmsJson_(cl.Detail) || { groups: [] }) : { groups: [] };
+      let html = '';
+      (j.groups || []).forEach(g => {
+        html += `<div style="font-size:12px;font-weight:700;color:var(--blue);margin-top:4px;">${g.heading}</div>`;
+        (g.questions || []).forEach(q => {
+          html += `
+            <div class="ia-find-row" data-heading="${String(g.heading).replace(/"/g,'"')}" data-q="${String(q).replace(/"/g,'"')}"
+                 style="background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:8px 10px;display:grid;gap:6px;">
+              <div style="font-size:12px;font-weight:600;">${q}</div>
+              <input type="text" class="ia-find-ev" placeholder="หลักฐานที่พบ (Evidence)..." style="padding:6px 8px;font-size:12px;">
+              <select class="ia-find-grade" style="padding:6px 8px;font-size:12px;">
+                <option value="C">C (สอดคล้อง)</option>
+                <option value="Observe">Observe (ข้อสังเกต)</option>
+                <option value="Minor">Minor NC (ส่งออก CPAR)</option>
+                <option value="Major">Major NC (ส่งออก CPAR)</option>
+                <option value="Critical">Critical NC (ส่งออก CPAR)</option>
+              </select>
+            </div>`;
+        });
+      });
+      box.innerHTML = html;
+    }
+
+    function submitIAAudit(e) {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const findings = Array.from(e.target.querySelectorAll('.ia-find-row')).map(row => ({
+        heading: row.dataset.heading,
+        question: row.dataset.q,
+        evidence: row.querySelector('.ia-find-ev').value.trim(),
+        grade: row.querySelector('.ia-find-grade').value
+      }));
+      const ncItems = findings.filter(f => ['Minor','Major','Critical'].includes(f.grade));
+      const dept = fd.get('dept');
+      const date = fd.get('date');
+      const auditor = fd.get('auditor');
+      const auditee = fd.get('auditee');
+
+      closeModal(); showLoader(true);
+
+      // 1. บันทึกใบผลตรวจหลัก
+      google.script.run.withSuccessHandler(() => {
+        // 2. สร้างรายการ CPAR อัตโนมัติสำหรับทุกข้อที่เป็น Minor / Major / Critical
+        if (ncItems.length === 0) { state.iaSubTab = 'audit'; refreshData(); return; }
+        let done = 0;
+        ncItems.forEach((nc, idx) => {
+          const cparNo = `CPAR-${date.replace(/-/g,'').slice(2)}-${String(idx + 1).padStart(2,'0')}`;
+          const cparDetail = JSON.stringify({
+            cparNo, source: 'Internal Audit', date, dept, auditor, auditee,
+            heading: nc.heading, question: nc.question, evidence: nc.evidence, grade: nc.grade,
+            why1:'', why2:'', why3:'', why4:'', why5:'', action:'', dueDate:'', evidenceUrl:'', rejectNote:''
+          });
+          google.script.run.withSuccessHandler(() => {
+            done++;
+            if (done >= ncItems.length) { state.iaSubTab = 'follow'; refreshData(); }
+          }).addQMSRecord({
+            Category: 'IA_CPAR', Clause: nc.heading, Title: `${cparNo} (${nc.grade}) · ${dept}`,
+            Detail: cparDetail, Status: 'รอแก้ไข / กรอก 5Why', Owner: auditee
+          });
+        });
+      }).addQMSRecord({
+        Category: 'IA_RECORD', Clause: '9.2', Title: `ผลตรวจ ${dept} (${date})`,
+        Detail: JSON.stringify({ date, dept, auditor, auditee, findings }),
+        Status: ncItems.length > 0 ? `พบ NC ${ncItems.length}` : 'สอดคล้อง', Owner: auditor
+      });
+    }
+
+    // ---------- ส่วนที่ 4: ติดตามผล + 5Why + ออก CPAR + แนบหลักฐาน + อนุมัติ/ตีกลับ ----------
+    function renderIAFollowSection(cpars) {
+      return `
+        <div class="section-title" style="margin-bottom:10px;">ติดตามผลความไม่สอดคล้อง & CPAR (${cpars.length})</div>
+        ${cpars.length === 0
+          ? '<div class="glass-card item-card" style="text-align:center;color:var(--muted);padding:24px;">ยังไม่มีประเด็น Minor / Major / Critical ที่ต้องติดตามครับ</div>'
+          : [...cpars].reverse().map(r => {
+              const j = parseQmsJson_(r.Detail) || {};
+              const stCls = r.Status === 'ปิดประเด็นแล้ว' ? 'done'
+                : r.Status === 'รออนุมัติปิดประเด็น' ? 'doing'
+                : r.Status === 'ส่งกลับแก้ไข' ? 'overdue' : 'soon';
+              return `
+                <div class="glass-card item-card">
+                  <div class="item-top">
+                    <div style="flex:1;">
+                      <div class="item-title">${r.Title} <span class="badge overdue">${j.grade || '-'}</span></div>
+                      <div class="item-sub" style="margin-top:4px;"><b>หัวข้อ:</b> ${j.heading || '-'} · <b>คำถาม:</b> ${j.question || '-'}</div>
+                      <div class="item-sub"><b>หลักฐานที่พบ:</b> ${j.evidence || '-'}</div>
+                      ${j.rejectNote ? `<div class="item-sub" style="color:var(--red);font-weight:600;"><b>เหตุผลตีกลับ:</b> ${j.rejectNote}</div>` : ''}
+                      ${j.evidenceUrl ? `<div class="item-sub"><a href="${j.evidenceUrl}" target="_blank" style="color:var(--blue);font-weight:600;">ดูไฟล์หลักฐานการแก้ไข</a></div>` : ''}
+                    </div>
+                    <span class="badge ${stCls}">${r.Status}</span>
+                  </div>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;padding-top:8px;border-top:1px dashed rgba(0,0,0,0.08);">
+                    ${r.Status !== 'ปิดประเด็นแล้ว' ? `
+                      <button class="btn btn-sm" onclick="openCPARActionModal('${r.RecordID}')">กรอก 5Why & แนบหลักฐาน</button>
+                    ` : ''}
+                    ${r.Status === 'รออนุมัติปิดประเด็น' ? `
+                      <button class="btn btn-primary btn-sm" onclick="approveCPAR('${r.RecordID}', true)">อนุมัติปิดประเด็น</button>
+                      <button class="btn btn-sm" style="color:var(--red);" onclick="approveCPAR('${r.RecordID}', false)">ไม่อนุมัติ (ตีกลับ)</button>
+                    ` : ''}
+                    <button class="btn btn-sm" onclick="printCPARPDF('${r.RecordID}')">
+                      <i data-lucide="printer" style="width:13px;"></i> ออกเอกสาร CPAR (PDF)
+                    </button>
+                  </div>
+                </div>`;
+            }).join('')}`;
+    }
+
+    function openCPARActionModal(recordId) {
+      const r = (state.qmsRecords || []).find(x => String(x.RecordID) === String(recordId));
+      if (!r) return;
+      const j = parseQmsJson_(r.Detail) || {};
+      openModal(`
+        <h3 style="margin-top:0;">กรอก 5Why & แนบหลักฐานแก้ไข</h3>
+        <div class="item-sub" style="margin-bottom:10px;"><b>${r.Title}</b> · ${j.question || ''}</div>
+        <form onsubmit="submitCPARAction(event, '${recordId}')">
+          <div class="field"><label>Why 1 (ทำไมจึงเกิดปัญหา?)</label><input name="why1" value="${j.why1||''}" required></div>
+          <div class="field"><label>Why 2</label><input name="why2" value="${j.why2||''}"></div>
+          <div class="field"><label>Why 3</label><input name="why3" value="${j.why3||''}"></div>
+          <div class="field"><label>Why 4</label><input name="why4" value="${j.why4||''}"></div>
+          <div class="field"><label>Why 5 (สาเหตุรากเหง้า)</label><input name="why5" value="${j.why5||''}"></div>
+          <div class="field"><label>มาตรการแก้ไข / ป้องกัน</label><textarea name="action" rows="2" required>${j.action||''}</textarea></div>
+          <div class="field"><label>ลิงก์ไฟล์/รูปหลักฐานการแก้ไข (Google Drive)</label><input name="evidenceUrl" value="${j.evidenceUrl||''}" placeholder="https://drive.google.com/..." required></div>
+          <button type="submit" class="btn btn-primary" style="width:100%;">ส่งขออนุมัติปิดประเด็น</button>
+        </form>`);
+    }
+
+    function submitCPARAction(e, recordId) {
+      e.preventDefault();
+      const r = (state.qmsRecords || []).find(x => String(x.RecordID) === String(recordId));
+      if (!r) return;
+      const fd = new FormData(e.target);
+      const j = parseQmsJson_(r.Detail) || {};
+      Object.assign(j, {
+        why1: fd.get('why1'), why2: fd.get('why2'), why3: fd.get('why3'), why4: fd.get('why4'), why5: fd.get('why5'),
+        action: fd.get('action'), evidenceUrl: fd.get('evidenceUrl'), rejectNote: ''
+      });
+      closeModal(); showLoader(true);
+      google.script.run.withSuccessHandler(() => refreshData()).updateQMSRecord({
+        RecordID: recordId, Category: r.Category, Clause: r.Clause, Title: r.Title,
+        Detail: JSON.stringify(j), Status: 'รออนุมัติปิดประเด็น', Owner: r.Owner
+      });
+    }
+
+    function approveCPAR(recordId, isApprove) {
+      const r = (state.qmsRecords || []).find(x => String(x.RecordID) === String(recordId));
+      if (!r) return;
+      const j = parseQmsJson_(r.Detail) || {};
+      let newStatus = 'ปิดประเด็นแล้ว';
+      if (!isApprove) {
+        const note = prompt('ระบุเหตุผลที่ตีกลับให้แก้ไขใหม่:', '');
+        if (note === null) return;
+        j.rejectNote = note;
+        newStatus = 'ส่งกลับแก้ไข';
+      }
+      showLoader(true);
+      google.script.run.withSuccessHandler(() => refreshData()).updateQMSRecord({
+        RecordID: recordId, Category: r.Category, Clause: r.Clause, Title: r.Title,
+        Detail: JSON.stringify(j), Status: newStatus, Owner: r.Owner
+      });
+    }
+
+    function printCPARPDF(recordId) {
+      const r = (state.qmsRecords || []).find(x => String(x.RecordID) === String(recordId));
+      if (!r) return;
+      const j = parseQmsJson_(r.Detail) || {};
+      const win = window.open('', '_blank', 'width=860,height=960');
+      if (!win) { alert('กรุณาอนุญาต Pop-up เพื่อพิมพ์เอกสาร CPAR ครับ'); return; }
+      win.document.open();
+      win.document.write(`<!DOCTYPE html><html lang="th"><head><meta charset="UTF-8"><title>${j.cparNo || 'CPAR'}</title>
+        <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;600;700&display=swap" rel="stylesheet">
+        <style>
+          body { font-family: 'Noto Sans Thai', sans-serif; padding: 20px; color: #0f172a; }
+          .box { border: 1px solid #cbd5e1; border-radius: 6px; padding: 10px 14px; margin-bottom: 12px; font-size: 13px; line-height: 1.7; }
+          h1 { font-size: 18px; margin: 0 0 8px; border-bottom: 2px solid #0f2a4a; padding-bottom: 6px; }
+          .sig { display: grid; grid-template-columns: repeat(3,1fr); gap: 12px; margin-top: 24px; text-align: center; font-size: 12px; }
+          .line { border-bottom: 1px dashed #64748b; height: 40px; margin: 0 12px 6px; }
+          @media print { .no-print { display: none; } }
+        </style></head><body>
+          <div class="no-print" style="text-align:center;margin-bottom:12px;"><button onclick="window.print()" style="padding:8px 20px;border-radius:999px;background:#0f2a4a;color:#fff;border:none;cursor:pointer;">สั่งพิมพ์ / บันทึกเป็น PDF</button></div>
+          <h1>ใบคำขอให้ดำเนินการแก้ไขและป้องกัน (CPAR) — ${j.cparNo || r.RecordID}</h1>
+          <div class="box">
+            <b>แหล่งที่มา:</b> ${j.source || 'Internal Audit'} | <b>ระดับ:</b> ${j.grade || '-'} | <b>สถานะ:</b> ${r.Status}<br>
+            <b>แผนก:</b> ${j.dept || '-'} | <b>วันที่ตรวจ:</b> ${j.date || '-'} | <b>ผู้ตรวจ:</b> ${j.auditor || '-'} | <b>ผู้รับผิดชอบ:</b> ${j.auditee || r.Owner || '-'}
+          </div>
+          <div class="box"><b>ประเด็นที่พบ / หลักฐาน:</b><br>${j.heading || ''} — ${j.question || ''}<br>หลักฐาน: ${j.evidence || '-'}</div>
+          <div class="box">
+            <b>การวิเคราะห์สาเหตุ (5Why Analysis):</b><br>
+            1. ${j.why1 || '-'}<br>2. ${j.why2 || '-'}<br>3. ${j.why3 || '-'}<br>4. ${j.why4 || '-'}<br>5. ${j.why5 || '-'}
+          </div>
+          <div class="box"><b>มาตรการแก้ไขและป้องกัน:</b><br>${j.action || '-'}<br><b>ลิงก์หลักฐานการแก้ไข:</b> ${j.evidenceUrl || '-'}</div>
+          <div class="sig">
+            <div><div class="line"></div>ผู้ตรวจ / ผู้ออกใบ</div>
+            <div><div class="line"></div>ผู้รับผิดชอบแก้ไข</div>
+            <div><div class="line"></div>ผู้อนุมัติปิดประเด็น</div>
+          </div>
+        </body></html>`);
+      win.document.close();
+    }
+
+    // =====================================================================
+    // ความไม่สอดคล้อง (External Audit — ลูกค้า / CB)
+    // =====================================================================
+    function renderExternalAuditCard(allQms) {
+      const list = allQms.filter(r => r.Category === 'ความไม่สอดคล้อง (External Audit)');
+      return `
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px;">
+          <div class="section-title" style="margin:0;">ความไม่สอดคล้อง (External Audit — ${list.length})</div>
+          <button class="btn btn-primary btn-sm" onclick="openExternalAuditModal()">+ เพิ่มประเด็น External Audit</button>
+        </div>
+        ${list.length === 0
+          ? '<div class="glass-card item-card" style="text-align:center;color:var(--muted);padding:24px;">ยังไม่มีประเด็นจาก External Audit ครับ</div>'
+          : [...list].reverse().map(r => {
+              const j = parseQmsJson_(r.Detail) || {};
+              const closed = r.Status === 'ปิดประเด็นแล้ว';
+              return `
+                <div class="glass-card item-card">
+                  <div class="item-top">
+                    <div style="flex:1;">
+                      <div class="item-title">[${r.Clause || '10.2'}] ${r.Title}</div>
+                      <div class="item-sub" style="margin-top:4px;"><b>หน่วยงานตรวจ:</b> ${j.auditor || '-'} · <b>ระดับ:</b> ${j.grade || '-'}</div>
+                      <div class="item-sub"><b>รายละเอียด:</b> ${j.detail || r.Detail}</div>
+                      ${j.action ? `<div class="item-sub"><b>การแก้ไข:</b> ${j.action}</div>` : ''}
+                    </div>
+                    <span class="badge ${closed?'done':'overdue'}">${r.Status}</span>
+                  </div>
+                  <div style="display:flex;gap:6px;margin-top:8px;">
+                    ${!closed ? `<button class="btn btn-primary btn-sm" onclick="closeExternalAuditIssue('${r.RecordID}')">ปิดประเด็น</button>` : ''}
+                    <button class="btn btn-sm" style="color:var(--red);" onclick="confirmDeleteQMS('${r.RecordID}')">ลบ</button>
+                  </div>
+                </div>`;
+            }).join('')}`;
+    }
+
+    function openExternalAuditModal() {
+      openModal(`
+        <h3 style="margin-top:0;">+ ประเด็น External Audit</h3>
+        <form onsubmit="submitExternalAudit(event)">
+          <div class="field"><label>หัวข้อ / เลขที่ประเด็น</label><input name="title" required placeholder="เช่น NC-EXT-01"></div>
+          <div class="pr-form-grid">
+            <div class="field"><label>หน่วยงานที่ตรวจ (ลูกค้า / CB)</label><input name="auditor" required></div>
+            <div class="field">
+              <label>ระดับ</label>
+              <select name="grade"><option>Minor</option><option>Major</option><option>Critical</option><option>Observe</option></select>
+            </div>
+          </div>
+          <div class="field"><label>รายละเอียดประเด็นที่พบ</label><textarea name="detail" rows="3" required></textarea></div>
+          <div class="field"><label>แนวทางแก้ไขเบื้องต้น</label><textarea name="action" rows="2"></textarea></div>
+          <div class="field"><label>ผู้รับผิดชอบ</label><input name="owner" required></div>
+          <button type="submit" class="btn btn-primary" style="width:100%;">บันทึกประเด็น</button>
+        </form>`);
+    }
+
+    function submitExternalAudit(e) {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const detail = JSON.stringify({ auditor: fd.get('auditor'), grade: fd.get('grade'), detail: fd.get('detail'), action: fd.get('action') });
+      closeModal(); showLoader(true);
+      google.script.run.withSuccessHandler(() => refreshData()).addQMSRecord({
+        Category: 'ความไม่สอดคล้อง (External Audit)', Clause: '10.2', Title: fd.get('title'),
+        Detail: detail, Status: 'เปิดอยู่', Owner: fd.get('owner')
+      });
+    }
+
+    function closeExternalAuditIssue(recordId) {
+      const r = (state.qmsRecords || []).find(x => String(x.RecordID) === String(recordId));
+      if (!r || !confirm('ยืนยันปิดประเด็น External Audit นี้ใช่หรือไม่?')) return;
+      showLoader(true);
+      google.script.run.withSuccessHandler(() => refreshData()).updateQMSRecord({
+        RecordID: recordId, Category: r.Category, Clause: r.Clause, Title: r.Title,
+        Detail: r.Detail, Status: 'ปิดประเด็นแล้ว', Owner: r.Owner
+      });
     }
     initNav();
     refreshData();
