@@ -11628,67 +11628,67 @@ function submitAddCalLog(e) {
     }
 
     // ===== โมดูล ISO 9001 & Customer Requirement (ฉบับปรับปรุงใช้งานจริง) =====
+// ===== การ์ดเมนู ISO 9001:2015 (ฉบับจัดหมวดใหม่ตามการใช้งานจริง) =====
     const ISO_DEFAULT_CATS = [
-      // หมวด A: ระบบบริหารคุณภาพ & การวางแผน
-      { CatID: 'POLICY',     GroupType: 'ISO9001', Clause: '5.2',  Name: 'นโยบายคุณภาพ', icon: 'file-badge' },
-      { CatID: 'RISK',       GroupType: 'ISO9001', Clause: '6.1',  Name: 'การประเมินความเสี่ยง / โอกาส', icon: 'shield-alert' },
+      { CatID: 'POLICY',     GroupType: 'ISO9001', Clause: '5.2',  Name: 'นโยบาย', icon: 'file-badge' },
+      { CatID: 'RISK',       GroupType: 'ISO9001', Clause: '6.1',  Name: 'การประเมินความเสี่ยง', icon: 'shield-alert' },
       { CatID: 'KPI',        GroupType: 'ISO9001', Clause: '6.2',  Name: 'วัตถุประสงค์คุณภาพและติดตามผล (KPI)', icon: 'target' },
       { CatID: 'QMS_PLAN',   GroupType: 'ISO9001', Clause: '6.3',  Name: 'แผนการดำเนินงานระบบบริหารคุณภาพ', icon: 'calendar-check-2' },
-      // หมวด B: การตรวจติดตาม, ข้อบกพร่อง และการประชุม
-      { CatID: 'IA_PLAN',    GroupType: 'ISO9001', Clause: '9.2',  Name: 'แผนการตรวจติดตามภายใน (Internal Audit Plan)', icon: 'calendar-range' },
-      { CatID: 'AUDITORS',   GroupType: 'ISO9001', Clause: '9.2',  Name: 'ผู้ตรวจติดตามภายใน', icon: 'users' },
-      { CatID: 'IA_CHECK',   GroupType: 'ISO9001', Clause: '9.2',  Name: 'รายการคำถามการตรวจติดตาม', icon: 'list-checks' },
       { CatID: 'MEETING',    GroupType: 'ISO9001', Clause: '7.4',  Name: 'นัดหมายการประชุม', icon: 'clock' },
-      { CatID: 'NCR',        GroupType: 'ISO9001', Clause: '10.2', Name: 'ความไม่สอดคล้องและข้อบกพร่อง (Internal & External Audit)', icon: 'alert-octagon' },
+      { CatID: 'IA',         GroupType: 'ISO9001', Clause: '9.2',  Name: 'การตรวจติดตามภายใน', icon: 'clipboard-check' },
+      { CatID: 'EXT_AUDIT',  GroupType: 'ISO9001', Clause: '10.2', Name: 'ความไม่สอดคล้อง (External Audit)', icon: 'alert-octagon' },
       { CatID: 'MR',         GroupType: 'ISO9001', Clause: '9.3',  Name: 'การประชุมทบทวนโดยฝ่ายบริหารคุณภาพ', icon: 'presentation' },
       { CatID: 'MR_FOLLOW',  GroupType: 'ISO9001', Clause: '9.3',  Name: 'การติดตามผลการประชุมทบทวนโดยฝ่ายบริหารคุณภาพ', icon: 'check-square' },
-      // หมวด Customer Requirement
+      // Customer Requirement
       { CatID: 'Sharp',       GroupType: 'CUSTOMER', Clause: 'CSR-01', Name: 'ควบคุมของมีคม', icon: 'scissors' },
       { CatID: 'ForeignBody', GroupType: 'CUSTOMER', Clause: 'CSR-02', Name: 'สิ่งแปลกปลอม/แก้ว', icon: 'eye' },
       { CatID: 'Complaint',   GroupType: 'CUSTOMER', Clause: 'CSR-03', Name: 'ข้อร้องเรียนลูกค้า', icon: 'message-square-warning' }
     ];
 
+    const POLICY_ASPECTS = ['คุณภาพ', 'สิ่งแวดล้อม', 'จริยธรรมในการจ้างงาน', 'จริยธรรมการจัดซื้อจัดจ้าง', 'นโยบายความปลอดภัย'];
+    const DEFAULT_RISK_ASPECTS = ['คุณภาพ', 'สิ่งแวดล้อม', 'สินค้า'];
+
+    // Helper: แปลง JSON จากคอลัมน์ Detail อย่างปลอดภัย
+    function parseQmsJson_(raw) {
+      try {
+        const obj = JSON.parse(raw);
+        return (obj && typeof obj === 'object') ? obj : null;
+      } catch (e) { return null; }
+    }
+
     function renderISOView(q = '') {
       const allQms = state.qmsRecords || [];
       const customCats = (state.qmsCategories || []).map(c => ({ ...c, icon: 'folder' }));
       const allCats = [...ISO_DEFAULT_CATS, ...customCats];
-
       const sortByClause = (a, b) =>
         String(a.Clause || '').localeCompare(String(b.Clause || ''), 'th', { numeric: true });
 
-      // หน้า Home เลือกเข้า ISO 9001 หรือ Customer Requirement
       if (state.isoMainTab === 'home') {
         const isoCatNames = allCats.filter(c => c.GroupType === 'ISO9001').map(c => c.Name);
         const custCatNames = allCats.filter(c => c.GroupType === 'CUSTOMER').map(c => c.Name);
         const isoCount = allQms.filter(r => isoCatNames.includes(r.Category) || r.Category === 'ISO9001').length;
         const custCount = allQms.filter(r => custCatNames.includes(r.Category) || r.Category === 'CUSTOMER').length;
-        const openNcr = allQms.filter(r => r.Category.includes('ความไม่สอดคล้อง') && !['ปิดแล้ว','สมบูรณ์','ผ่าน'].includes(r.Status)).length;
-
         return `
           <div class="section-title" style="margin-bottom:14px;">
             <i data-lucide="shield-check" style="width:18px;"></i> ISO 9001 & Customer Requirement
           </div>
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;">
             <div class="glass-card item-card" style="cursor:pointer;padding:24px;text-align:center;"
-                 onclick="state.isoMainTab='ISO9001';state.isoSubTab='all';renderView();">
+                 onclick="state.isoMainTab='ISO9001';state.isoSubTab='นโยบาย';renderView();">
               <div style="width:52px;height:52px;border-radius:16px;background:rgba(37,99,235,0.12);color:var(--blue);display:grid;place-items:center;margin:0 auto 12px;">
                 <i data-lucide="award" style="width:28px;height:28px;"></i>
               </div>
               <div style="font-size:18px;font-weight:700;margin-bottom:6px;">ISO 9001:2015 SYSTEM</div>
-              <div class="item-sub" style="margin-bottom:12px;">นโยบาย, ความเสี่ยง, KPI, Audit, NCR, นัดประชุม & Management Review</div>
-              <div style="display:flex;gap:6px;justify-content:center;flex-wrap:wrap;">
-                <span class="badge doing">${isoCount} รายการ</span>
-                ${openNcr > 0 ? `<span class="badge overdue">NCR เปิดอยู่ ${openNcr}</span>` : ''}
-              </div>
+              <div class="item-sub" style="margin-bottom:12px;">นโยบาย, ความเสี่ยง, KPI, แผน QMS, Internal/External Audit & MR</div>
+              <span class="badge doing">${isoCount} รายการ</span>
             </div>
-
             <div class="glass-card item-card" style="cursor:pointer;padding:24px;text-align:center;"
                  onclick="state.isoMainTab='CUSTOMER';state.isoSubTab='all';renderView();">
               <div style="width:52px;height:52px;border-radius:16px;background:rgba(217,119,6,0.12);color:var(--amber);display:grid;place-items:center;margin:0 auto 12px;">
                 <i data-lucide="clipboard-check" style="width:28px;height:28px;"></i>
               </div>
               <div style="font-size:18px;font-weight:700;margin-bottom:6px;">CUSTOMER REQUIREMENT</div>
-              <div class="item-sub" style="margin-bottom:12px;">ควบคุมของมีคม, สิ่งแปลกปลอม, ข้อร้องเรียนลูกค้า และข้อกำหนดอื่น ๆ</div>
+              <div class="item-sub" style="margin-bottom:12px;">ควบคุมของมีคม, สิ่งแปลกปลอม, ข้อร้องเรียนลูกค้า</div>
               <span class="badge soon">${custCount} รายการ</span>
             </div>
           </div>`;
@@ -11697,23 +11697,10 @@ function submitAddCalLog(e) {
       const isISO = state.isoMainTab === 'ISO9001';
       const pageTitle = isISO ? 'ISO 9001:2015 SYSTEM' : 'CUSTOMER REQUIREMENT';
       const groupCats = allCats.filter(c => c.GroupType === state.isoMainTab).sort(sortByClause);
-      const groupCatNames = groupCats.map(c => c.Name);
-      const groupQms = allQms
-        .filter(r => groupCatNames.includes(r.Category) || r.Category === state.isoMainTab)
-        .sort(sortByClause);
+      const curTab = state.isoSubTab || (isISO ? 'นโยบาย' : 'all');
 
-      const filteredQms = groupQms.filter(r => {
-        const matchCat = state.isoSubTab === 'all' || r.Category === state.isoSubTab;
-        const matchQ = !q || JSON.stringify(r).toLowerCase().includes(q);
-        return matchCat && matchQ;
-      });
-
-      // ถ้าผู้ใช้กดเข้ามาที่หมวด "การประชุมทบทวนโดยฝ่ายบริหารคุณภาพ (MR)" ให้โชว์กล่องสรุปวาระอัตโนมัติด้านบน
-      const mrAutoHtml = (state.isoSubTab === 'การประชุมทบทวนโดยฝ่ายบริหารคุณภาพ')
-        ? renderMRAutoSummaryHtml()
-        : '';
-
-      return `
+      // แถบหัว + การ์ดเลือกหมวด
+      let html = `
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:8px;">
           <div style="display:flex;align-items:center;gap:8px;">
             <button class="btn btn-sm" onclick="state.isoMainTab='home';renderView();">
@@ -11721,399 +11708,548 @@ function submitAddCalLog(e) {
             </button>
             <div class="section-title" style="margin:0;">${pageTitle}</div>
           </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button class="btn btn-sm" onclick="openQMSCategoryModal('${state.isoMainTab}')">
-              <i data-lucide="folder-plus" style="width:14px;"></i> เพิ่มหมวดหมู่
-            </button>
-            <button class="btn btn-primary btn-sm" onclick="openQMSModalV2('${state.isoMainTab}')">
-              <i data-lucide="plus" style="width:14px;"></i> บันทึกรายการใหม่
-            </button>
-          </div>
+          <button class="btn btn-sm" onclick="openQMSCategoryModal('${state.isoMainTab}')">
+            <i data-lucide="folder-plus" style="width:14px;"></i> เพิ่มหมวดหมู่
+          </button>
         </div>
-
-        <!-- การ์ดหมวดย่อย (เรียงตามข้อกำหนด) -->
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:16px;">
-          <div class="glass-card shortcut-card ${state.isoSubTab === 'all' ? 'active' : ''}"
-               style="${state.isoSubTab === 'all' ? 'border-color:var(--blue);background:var(--glass-strong);' : ''}"
-               onclick="state.isoSubTab='all';renderView();">
-            <i data-lucide="layers"></i>
-            <span>ทั้งหมด (${groupQms.length})</span>
-          </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin-bottom:16px;">
           ${groupCats.map(c => {
-            const cnt = groupQms.filter(x => x.Category === c.Name).length;
             const escName = c.Name.replace(/'/g, "\\'");
+            const active = curTab === c.Name;
             return `
-              <div class="glass-card shortcut-card ${state.isoSubTab === c.Name ? 'active' : ''}"
-                   style="${state.isoSubTab === c.Name ? 'border-color:var(--blue);background:var(--glass-strong);' : ''};padding:12px 10px;"
+              <div class="glass-card shortcut-card ${active ? 'active' : ''}"
+                   style="${active ? 'border-color:var(--blue);background:var(--glass-strong);' : ''};padding:12px 10px;"
                    onclick="state.isoSubTab='${escName}';renderView();">
                 <span style="font-size:10px;font-weight:700;color:var(--blue);">[${c.Clause}]</span>
                 <span style="font-size:11.5px;line-height:1.3;">${c.Name}</span>
-                <span style="font-size:10px;color:var(--muted);">(${cnt})</span>
               </div>`;
           }).join('')}
-        </div>
+        </div>`;
 
-        ${mrAutoHtml}
-
-        <!-- รายการบันทึก -->
-        ${filteredQms.length === 0
-          ? '<div class="glass-card item-card" style="text-align:center;color:var(--muted);padding:28px;">ยังไม่มีรายการในหมวดนี้ กด "+ บันทึกรายการใหม่" ด้านบนได้เลยครับ</div>'
-          : filteredQms.map(r => {
-              const badgeCls = ['สมบูรณ์','ผ่าน','ปกติ','ปิดแล้ว','เสร็จสิ้น'].includes(r.Status) ? 'done'
-                : ['ไม่ผ่าน','สูญหาย','ชำรุด','เปิดอยู่ (CAR)'].includes(r.Status) ? 'overdue'
-                : 'soon';
-              const escId = String(r.RecordID || '').replace(/'/g, "\\'");
-              return `
+      // ส่งไปเรนเดอร์เฉพาะการ์ดที่เลือก
+      if (curTab === 'นโยบาย') {
+        html += renderISOPolicyCard(allQms);
+      } else if (curTab === 'การประเมินความเสี่ยง') {
+        html += renderISORiskCard(allQms);
+      } else if (curTab === 'วัตถุประสงค์คุณภาพและติดตามผล (KPI)') {
+        html += renderISOKPICard(allQms);
+      } else if (curTab === 'แผนการดำเนินงานระบบบริหารคุณภาพ') {
+        html += renderISOPlanCard(allQms);
+      } else if (curTab === 'การตรวจติดตามภายใน') {
+        html += `<div class="glass-card item-card" style="text-align:center;padding:30px;">
+          <div class="item-title">การตรวจติดตามภายใน (4 ส่วน)</div>
+          <div class="item-sub" style="margin-top:6px;">พร้อมลุยในชุดที่ 2 ต่อจากนี้ครับ (แผน → ชุดคำถาม → ตรวจจริง → ติดตามผล/5Why/CPAR)</div>
+        </div>`;
+      } else {
+        // หมวดอื่น ๆ (นัดหมายการประชุม / MR / External Audit / Customer Req.)
+        if (curTab === 'การประชุมทบทวนโดยฝ่ายบริหารคุณภาพ') html += renderMRAutoSummaryHtml();
+        const filtered = allQms.filter(r => (curTab === 'all' || r.Category === curTab) && (!q || JSON.stringify(r).toLowerCase().includes(q)));
+        html += `
+          <div style="display:flex;justify-content:flex-end;margin-bottom:10px;">
+            <button class="btn btn-primary btn-sm" onclick="openQMSModalV2('${state.isoMainTab}')">
+              <i data-lucide="plus" style="width:14px;"></i> บันทึกรายการใหม่
+            </button>
+          </div>` +
+          (filtered.length === 0
+            ? '<div class="glass-card item-card" style="text-align:center;color:var(--muted);padding:24px;">ยังไม่มีรายการในหมวดนี้</div>'
+            : filtered.map(r => `
                 <div class="glass-card item-card">
                   <div class="item-top">
-                    <div style="flex:1;min-width:0;">
+                    <div style="flex:1;">
                       <div class="item-title">[${r.Clause || '-'}] ${r.Title || '-'}</div>
-                      <div class="item-sub" style="margin-top:4px;white-space:pre-line;">${r.Detail || '-'}</div>
-                      <div class="item-sub" style="margin-top:6px;">
-                        หมวด: <b>${r.Category}</b> · ผู้รับผิดชอบ: <b>${r.Owner || '-'}</b> · อัปเดต: ${r.UpdatedAt || '-'}
-                      </div>
+                      <div class="item-sub" style="white-space:pre-line;margin-top:4px;">${r.Detail || '-'}</div>
+                      <div class="item-sub" style="margin-top:4px;">ผู้รับผิดชอบ: <b>${r.Owner || '-'}</b> · อัปเดต: ${r.UpdatedAt || '-'}</div>
                     </div>
                     <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px;">
-                      <span class="badge ${badgeCls}">${r.Status || '-'}</span>
-                      <div style="display:flex;gap:4px;">
-                        <button class="btn btn-sm" style="padding:3px 8px;font-size:11px;" onclick="openQMSModalV2('${state.isoMainTab}','${escId}')">แก้ไข</button>
-                        <button class="btn btn-sm" style="padding:3px 8px;font-size:11px;color:var(--red);" onclick="confirmDeleteQMS('${escId}')">ลบ</button>
-                      </div>
+                      <span class="badge ${['ปิดแล้ว','สมบูรณ์','ผ่าน','ปกติ','เสร็จสิ้น'].includes(r.Status)?'done':'soon'}">${r.Status || '-'}</span>
+                      <button class="btn btn-sm" style="color:var(--red);padding:2px 8px;font-size:11px;" onclick="confirmDeleteQMS('${r.RecordID}')">ลบ</button>
                     </div>
                   </div>
-                </div>`;
-            }).join('')}`;
+                </div>`).join(''));
+      }
+      return html;
     }
 
-    // ===== สรุปวาระการประชุมทบทวนฝ่ายบริหาร (Management Review — ดึงข้อมูลจริงจากเว็บอัตโนมัติ) =====
-    function renderMRAutoSummaryHtml() {
-      const qms = state.qmsRecords || [];
-      const mrFollowOpen = qms.filter(r => r.Category === 'การติดตามผลการประชุมทบทวนโดยฝ่ายบริหารคุณภาพ' && !['ปิดแล้ว','เสร็จสิ้น','สมบูรณ์'].includes(r.Status)).length;
-      const ncrList = qms.filter(r => r.Category.includes('ความไม่สอดคล้อง'));
-      const ncrOpen = ncrList.filter(r => !['ปิดแล้ว','เสร็จสิ้น','สมบูรณ์','ผ่าน'].includes(r.Status)).length;
-      const riskList = qms.filter(r => r.Category.includes('ความเสี่ยง'));
-      const kpiList = qms.filter(r => r.Category.includes('KPI'));
-
-      const qcTotal = (state.qcLogs || []).length;
-      const qcFail = (state.qcLogs || []).filter(l => l.OverallResult !== 'ผ่าน').length;
-      const instDue = (state.instruments || []).filter(i => ['soon','overdue'].includes(getInstrumentStatus(i).key)).length;
-      const prodGood = (state.prodReports || []).filter(r => !r.Stage || r.Stage === 'PART').reduce((s, r) => s + Number(r.GoodQty || 0), 0);
-      const ordActive = (state.orders || []).filter(o => o.Status !== 'เสร็จสิ้น' && o.Status !== 'ยกเลิก').length;
-
+    // =====================================================================
+    // 1. การ์ดนโยบาย (แยก 5 ด้าน)
+    // =====================================================================
+    function renderISOPolicyCard(allQms) {
+      const list = allQms.filter(r => r.Category === 'นโยบาย');
       return `
-        <div class="glass-card item-card" style="margin-bottom:16px;border-color:rgba(37,99,235,0.28);background:rgba(255,255,255,0.82);">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:6px;">
-            <b style="font-size:14px;color:var(--blue);">ข้อมูลวาระประชุมอัตโนมัติ (ดึงจากระบบ SmartOpsRH)</b>
-            <span class="badge doing">ISO 9001 ข้อ 9.3</span>
-          </div>
-          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;font-size:12px;">
-            <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:8px 10px;">
-              <div style="color:var(--muted);">1. งานค้างประชุมครั้งก่อน</div>
-              <b style="font-size:15px;color:${mrFollowOpen>0?'var(--amber)':'var(--green)'};">${mrFollowOpen} รายการ</b>
-            </div>
-            <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:8px 10px;">
-              <div style="color:var(--muted);">2. คำสั่งซื้อกำลังดำเนินการ</div>
-              <b style="font-size:15px;color:var(--blue);">${ordActive} ออเดอร์</b>
-            </div>
-            <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:8px 10px;">
-              <div style="color:var(--muted);">3. ยอดผลิตงานดีสะสม (OK)</div>
-              <b style="font-size:15px;color:var(--green);">${prodGood.toLocaleString()} ชิ้น</b>
-            </div>
-            <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:8px 10px;">
-              <div style="color:var(--muted);">4. ผล QC ไม่ผ่าน / ทั้งหมด</div>
-              <b style="font-size:15px;color:${qcFail>0?'var(--red)':'var(--green)'};">${qcFail} / ${qcTotal}</b>
-            </div>
-            <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:8px 10px;">
-              <div style="color:var(--muted);">5. NCR / CAR เปิดอยู่</div>
-              <b style="font-size:15px;color:${ncrOpen>0?'var(--red)':'var(--green)'};">${ncrOpen} / ${ncrList.length}</b>
-            </div>
-            <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:8px 10px;">
-              <div style="color:var(--muted);">6. สอบเทียบใกล้ครบ/เลยกำหนด</div>
-              <b style="font-size:15px;color:${instDue>0?'var(--amber)':'var(--green)'};">${instDue} เครื่อง</b>
-            </div>
-            <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:8px 10px;">
-              <div style="color:var(--muted);">7. ความเสี่ยง / KPI ที่บันทึก</div>
-              <b style="font-size:15px;">${riskList.length} / ${kpiList.length} รายการ</b>
-            </div>
-          </div>
-          <div class="item-sub" style="margin-top:8px;">* สามารถกดปุ่ม <b>"+ บันทึกรายการใหม่"</b> เพื่อบันทึกมติที่ประชุมหรือข้อสั่งการจากผู้บริหารเพิ่มเติมได้ครับ</div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px;">
+          <div class="section-title" style="margin:0;"><i data-lucide="file-badge" style="width:16px;"></i> นโยบาย 5 ด้าน</div>
+          <button class="btn btn-primary btn-sm" onclick="openPolicyModal()">+ เพิ่ม / อัปเดตนโยบาย</button>
+        </div>
+        <div class="pr-grid">
+          ${POLICY_ASPECTS.map(aspect => {
+            const recs = list.filter(r => {
+              const j = parseQmsJson_(r.Detail);
+              return (j && j.aspect === aspect) || String(r.Title || '').includes(aspect);
+            });
+            const latest = recs[recs.length - 1];
+            const j = latest ? parseQmsJson_(latest.Detail) : null;
+            return `
+              <div class="glass-card pr-card">
+                <div class="pr-card-top">
+                  <div class="item-title">${aspect}</div>
+                  <span class="badge ${latest ? 'done' : 'soon'}">${latest ? `Rev.${j?.rev || '00'}` : 'ยังไม่ระบุ'}</span>
+                </div>
+                <div class="item-sub" style="white-space:pre-line;min-height:40px;">
+                  ${j ? (j.text || '-') : (latest ? latest.Detail : 'ยังไม่มีข้อความนโยบายด้านนี้')}
+                </div>
+                <div class="pr-meta">
+                  <span>ประกาศใช้: <b>${j?.date || (latest?.UpdatedAt || '-')}</b></span>
+                  ${j?.fileUrl ? `<a href="${j.fileUrl}" target="_blank" style="color:var(--blue);font-weight:600;">เปิดไฟล์ PDF</a>` : ''}
+                </div>
+                <button class="btn btn-sm" style="width:100%;" onclick="openPolicyModal('${aspect}')">
+                  ${latest ? 'อัปเดตนโยบายด้านนี้' : '+ บันทึกนโยบายด้านนี้'}
+                </button>
+              </div>`;
+          }).join('')}
         </div>`;
     }
 
-    // ===== Modal เพิ่ม / แก้ไขรายการ QMS =====
-// ===== Modal เพิ่ม / แก้ไขรายการ QMS แบบ Dynamic Form (เปลี่ยนช่องกรอกตามข้อกำหนดอัตโนมัติ) =====
-    function openQMSModalV2(groupType = 'ISO9001', recordId = '') {
-      const existing = recordId ? (state.qmsRecords || []).find(r => String(r.RecordID) === String(recordId)) : null;
-      const customCats = (state.qmsCategories || []);
-      const allCats = [...ISO_DEFAULT_CATS, ...customCats]
-        .filter(c => c.GroupType === groupType)
-        .sort((a, b) => String(a.Clause || '').localeCompare(String(b.Clause || ''), 'th', { numeric: true }));
-
-      const defaultCat = existing ? existing.Category : (state.isoSubTab !== 'all' ? state.isoSubTab : (allCats[0]?.Name || ''));
-      const matchedCat = allCats.find(c => c.Name === defaultCat);
-
+    function openPolicyModal(presetAspect = '') {
       openModal(`
-        <h3 style="margin-top:0;">${existing ? 'แก้ไขรายการ' : 'บันทึกรายการใหม่'} (${groupType === 'ISO9001' ? 'ISO 9001' : 'Customer Req.'})</h3>
-        <form id="qmsDynamicForm" onsubmit="submitQMSV2(event, '${recordId}')">
-          <div class="pr-form-grid">
-            <div class="field">
-              <label>หมวดหมู่ / ข้อกำหนด</label>
-              <select name="Category" id="qmsCatSelect" required onchange="renderQMSDynamicFields(this.value)">
-                ${allCats.map(c => `<option value="${c.Name}" data-clause="${c.Clause}" ${defaultCat === c.Name ? 'selected' : ''}>[${c.Clause}] ${c.Name}</option>`).join('')}
-              </select>
-            </div>
-            <div class="field">
-              <label>เลขข้อกำหนด (Clause)</label>
-              <input name="Clause" id="qmsClauseInput" value="${existing ? (existing.Clause || '') : (matchedCat ? matchedCat.Clause : '')}" required>
-            </div>
-          </div>
-
+        <h3 style="margin-top:0;">บันทึกนโยบายองค์กร</h3>
+        <form onsubmit="submitPolicyModal(event)">
           <div class="field">
-            <label id="qmsTitleLabel">หัวข้อ / รายการ</label>
-            <input name="Title" id="qmsTitleInput" value="${existing ? String(existing.Title || '').replace(/"/g, '"') : ''}" required>
+            <label>ด้านนโยบาย</label>
+            <select name="aspect" required>
+              ${POLICY_ASPECTS.map(a => `<option value="${a}" ${presetAspect===a?'selected':''}>${a}</option>`).join('')}
+            </select>
           </div>
-
-          <!-- พื้นที่ช่องกรอกเฉพาะตามแต่ละข้อกำหนด -->
-          <div id="qmsDynamicFieldsBox" style="display:grid;gap:10px;margin-bottom:12px;"></div>
-
           <div class="pr-form-grid">
-            <div class="field">
-              <label>สถานะ</label>
-              <select name="Status" id="qmsStatusSelect">
-                ${['ปกติ','กำลังดำเนินการ','รอดำเนินการ','เปิดอยู่ (CAR)','รอทวนสอบ','ปิดแล้ว','สมบูรณ์','ผ่าน','ไม่ผ่าน'].map(st =>
-                  `<option value="${st}" ${(existing ? existing.Status : 'ปกติ') === st ? 'selected' : ''}>${st}</option>`
-                ).join('')}
-              </select>
-            </div>
-            <div class="field">
-              <label>ผู้รับผิดชอบ / ผู้ตรวจ</label>
-              <input name="Owner" value="${existing ? (existing.Owner || '') : ''}" required>
-            </div>
+            <div class="field"><label>Revision</label><input name="rev" value="00" required></div>
+            <div class="field"><label>วันที่ประกาศใช้</label><input type="date" name="date" value="${new Date().toISOString().slice(0,10)}" required></div>
           </div>
-
-          <button type="submit" class="btn btn-primary" style="width:100%;font-size:15px;padding:11px;">
-            ${existing ? 'บันทึกการแก้ไข' : 'บันทึกรายการ'}
-          </button>
+          <div class="field"><label>ข้อความนโยบาย</label><textarea name="text" rows="4" required></textarea></div>
+          <div class="field"><label>ลิงก์ไฟล์เอกสารที่ลงนามแล้ว (Drive PDF)</label><input name="fileUrl" placeholder="https://drive.google.com/..."></div>
+          <button type="submit" class="btn btn-primary" style="width:100%;">บันทึกนโยบาย</button>
         </form>`);
-
-      renderQMSDynamicFields(defaultCat, existing ? (existing.Detail || '') : '');
     }
 
-    function renderQMSDynamicFields(catName, existingDetail = '') {
-      const box = document.getElementById('qmsDynamicFieldsBox');
-      const titleLbl = document.getElementById('qmsTitleLabel');
-      const clauseInp = document.getElementById('qmsClauseInput');
-      const catSel = document.getElementById('qmsCatSelect');
-      if (!box) return;
-
-      if (catSel) {
-        const opt = catSel.options[catSel.selectedIndex];
-        if (opt && opt.dataset.clause && clauseInp && !clauseInp.value) {
-          clauseInp.value = opt.dataset.clause;
-        }
-      }
-
-      // ถ้าเป็นการ "แก้ไขรายการเก่า" ให้โชว์กล่องรายละเอียดเดิมให้แก้ตรง ๆ จะได้ไม่เสียข้อมูลเดิม
-      if (existingDetail) {
-        box.innerHTML = `
-          <div class="field" style="margin:0;">
-            <label>รายละเอียดทั้งหมด</label>
-            <textarea name="RawDetail" rows="5" required>${existingDetail}</textarea>
-          </div>`;
-        return;
-      }
-
-      let html = '';
-
-      if (catName.includes('นัดหมายการประชุม')) {
-        if (titleLbl) titleLbl.textContent = 'หัวข้อการประชุม';
-        html = `
-          <div class="pr-form-grid">
-            <div class="field"><label>วันที่ประชุม</label><input type="date" data-lbl="วันที่ประชุม" class="qms-df" required></div>
-            <div class="field"><label>เวลา</label><input type="time" data-lbl="เวลา" class="qms-df"></div>
-          </div>
-          <div class="field"><label>สถานที่ / ลิงก์ประชุม</label><input type="text" data-lbl="สถานที่" class="qms-df" placeholder="เช่น ห้องประชุม 1 / Google Meet"></div>
-          <div class="field"><label>ผู้เข้าร่วม</label><input type="text" data-lbl="ผู้เข้าร่วม" class="qms-df" placeholder="เช่น ฝ่ายบริหาร, หัวหน้าแผนกทุกฝ่าย"></div>
-          <div class="field"><label>วาระการประชุม</label><textarea rows="3" data-lbl="วาระ" class="qms-df"></textarea></div>`;
-
-      } else if (catName.includes('ความไม่สอดคล้อง')) {
-        if (titleLbl) titleLbl.textContent = 'เลขที่ NCR / หัวข้อปัญหาที่พบ';
-        html = `
-          <div class="pr-form-grid">
-            <div class="field">
-              <label>แหล่งที่มา</label>
-              <select data-lbl="แหล่งที่มา" class="qms-df">
-                <option value="Internal Audit">Internal Audit</option>
-                <option value="External Audit (ลูกค้า/CB)">External Audit (ลูกค้า/CB)</option>
-                <option value="Customer Complaint">ข้อร้องเรียนลูกค้า</option>
-                <option value="Process / QC">กระบวนการผลิต / QC</option>
-              </select>
-            </div>
-            <div class="field">
-              <label>ระดับความรุนแรง</label>
-              <select data-lbl="ระดับ" class="qms-df">
-                <option value="Minor NC">Minor NC</option>
-                <option value="Major NC">Major NC</option>
-                <option value="Observation (OFI)">Observation / ข้อสังเกต</option>
-              </select>
-            </div>
-          </div>
-          <div class="field"><label>รายละเอียดปัญหา / หลักฐานที่พบ</label><textarea rows="2" data-lbl="รายละเอียดปัญหา" class="qms-df" required></textarea></div>
-          <div class="field"><label>การวิเคราะห์สาเหตุ (Root Cause)</label><textarea rows="2" data-lbl="สาเหตุ" class="qms-df"></textarea></div>
-          <div class="field"><label>แผนแก้ไขและป้องกัน (CAPA)</label><textarea rows="2" data-lbl="แผนแก้ไข" class="qms-df"></textarea></div>
-          <div class="field"><label>กำหนดแล้วเสร็จ (Due Date)</label><input type="date" data-lbl="กำหนดเสร็จ" class="qms-df"></div>`;
-
-      } else if (catName.includes('ความเสี่ยง')) {
-        if (titleLbl) titleLbl.textContent = 'ชื่อประเด็นความเสี่ยง / โอกาส';
-        html = `
-          <div class="pr-form-grid">
-            <div class="field">
-              <label>ประเภท</label>
-              <select data-lbl="ประเภท" class="qms-df">
-                <option value="ความเสี่ยง (Risk)">ความเสี่ยง (Risk)</option>
-                <option value="โอกาส (Opportunity)">โอกาส (Opportunity)</option>
-              </select>
-            </div>
-            <div class="field">
-              <label>ระดับความเสี่ยง</label>
-              <select data-lbl="ระดับ" class="qms-df">
-                <option value="ต่ำ (Low)">ต่ำ (Low)</option>
-                <option value="กลาง (Medium)">กลาง (Medium)</option>
-                <option value="สูง (High)">สูง (High)</option>
-              </select>
-            </div>
-          </div>
-          <div class="field"><label>กระบวนการ / แผนกที่เกี่ยวข้อง</label><input type="text" data-lbl="กระบวนการ" class="qms-df" placeholder="เช่น ฝ่ายผลิต / คลังสินค้า"></div>
-          <div class="field"><label>ผลกระทบที่อาจเกิดขึ้น</label><textarea rows="2" data-lbl="ผลกระทบ" class="qms-df"></textarea></div>
-          <div class="field"><label>มาตรการควบคุม / แผนจัดการ</label><textarea rows="2" data-lbl="มาตรการจัดการ" class="qms-df" required></textarea></div>`;
-
-      } else if (catName.includes('KPI') || catName.includes('วัตถุประสงค์คุณภาพ')) {
-        if (titleLbl) titleLbl.textContent = 'ชื่อตัวชี้วัด (KPI)';
-        html = `
-          <div class="pr-form-grid">
-            <div class="field"><label>เป้าหมาย (Target)</label><input type="text" data-lbl="เป้าหมาย" class="qms-df" placeholder="เช่น < 2% หรือ >= 98%" required></div>
-            <div class="field"><label>ผลงานจริง (Actual)</label><input type="text" data-lbl="ผลงานจริง" class="qms-df" placeholder="เช่น 1.4%"></div>
-          </div>
-          <div class="pr-form-grid">
-            <div class="field"><label>ประจำเดือน / รอบ</label><input type="month" data-lbl="รอบเดือน" class="qms-df"></div>
-            <div class="field"><label>แผนก</label><input type="text" data-lbl="แผนก" class="qms-df" placeholder="เช่น ฝ่ายผลิต / QC"></div>
-          </div>
-          <div class="field"><label>แผนแก้ไข (กรณีไม่ถึงเป้า)</label><textarea rows="2" data-lbl="แผนแก้ไข" class="qms-df"></textarea></div>`;
-
-      } else if (catName.includes('นโยบาย')) {
-        if (titleLbl) titleLbl.textContent = 'ชื่อนโยบายคุณภาพ / ฉบับที่';
-        html = `
-          <div class="pr-form-grid">
-            <div class="field"><label>Revision</label><input type="text" data-lbl="Rev." class="qms-df" value="00"></div>
-            <div class="field"><label>วันที่ประกาศใช้</label><input type="date" data-lbl="วันที่ประกาศใช้" class="qms-df"></div>
-          </div>
-          <div class="field"><label>ข้อความนโยบายคุณภาพ</label><textarea rows="4" data-lbl="ข้อความนโยบาย" class="qms-df" required></textarea></div>
-          <div class="field"><label>ลิงก์ไฟล์เอกสารที่ลงนามแล้ว (Drive PDF)</label><input type="text" data-lbl="ไฟล์แนบ" class="qms-df" placeholder="https://drive.google.com/..."></div>`;
-
-      } else if (catName.includes('ผู้ตรวจติดตาม')) {
-        if (titleLbl) titleLbl.textContent = 'ชื่อ-นามสกุล ผู้ตรวจติดตามภายใน';
-        html = `
-          <div class="pr-form-grid">
-            <div class="field"><label>แผนกต้นสังกัด</label><input type="text" data-lbl="แผนกต้นสังกัด" class="qms-df" required></div>
-            <div class="field"><label>วันที่ผ่านการอบรม</label><input type="date" data-lbl="วันที่อบรม" class="qms-df"></div>
-          </div>
-          <div class="field"><label>เลขที่ใบรับรอง / สถาบันที่อบรม</label><input type="text" data-lbl="ใบรับรอง" class="qms-df"></div>
-          <div class="field"><label>ขอบเขตที่สามารถตรวจได้</label><input type="text" data-lbl="ขอบเขตที่ตรวจได้" class="qms-df" placeholder="เช่น ฝ่ายผลิต, คลัง, QC (ยกเว้นแผนกตนเอง)"></div>`;
-
-      } else if (catName.includes('แผนการตรวจติดตาม')) {
-        if (titleLbl) titleLbl.textContent = 'รอบการตรวจ / ชื่อแผน Audit';
-        html = `
-          <div class="pr-form-grid">
-            <div class="field"><label>วันที่เข้าตรวจ</label><input type="date" data-lbl="วันที่ตรวจ" class="qms-df" required></div>
-            <div class="field"><label>แผนก / กระบวนการที่ตรวจ</label><input type="text" data-lbl="แผนกที่ตรวจ" class="qms-df" required></div>
-          </div>
-          <div class="pr-form-grid">
-            <div class="field"><label>ข้อกำหนด ISO ที่ตรวจ</label><input type="text" data-lbl="ข้อกำหนดที่ตรวจ" class="qms-df" placeholder="เช่น 7.1.5, 8.5"></div>
-            <div class="field"><label>ผู้ตรวจ (Auditor)</label><input type="text" data-lbl="ผู้ตรวจ" class="qms-df"></div>
-          </div>
-          <div class="field"><label>หมายเหตุ</label><textarea rows="2" data-lbl="หมายเหตุ" class="qms-df"></textarea></div>`;
-
-      } else if (catName.includes('คำถามการตรวจติดตาม')) {
-        if (titleLbl) titleLbl.textContent = 'หัวข้อคำถามการตรวจติดตาม';
-        html = `
-          <div class="pr-form-grid">
-            <div class="field"><label>แผนก / กระบวนการ</label><input type="text" data-lbl="แผนก" class="qms-df"></div>
-            <div class="field">
-              <label>ผลการตรวจ</label>
-              <select data-lbl="ผลการตรวจ" class="qms-df">
-                <option value="รอตรวจ">รอตรวจ</option>
-                <option value="สอดคล้อง (C)">สอดคล้อง (C)</option>
-                <option value="ไม่สอดคล้อง (NC)">ไม่สอดคล้อง (NC)</option>
-                <option value="ข้อสังเกต (OFI)">ข้อสังเกต (OFI)</option>
-              </select>
-            </div>
-          </div>
-          <div class="field"><label>คำถามที่ใช้ตรวจ</label><textarea rows="2" data-lbl="คำถาม" class="qms-df" required></textarea></div>
-          <div class="field"><label>หลักฐานที่ตรวจพบ (Evidence)</label><textarea rows="2" data-lbl="หลักฐาน" class="qms-df"></textarea></div>`;
-
-      } else if (catName.includes('ติดตามผลการประชุม') || catName.includes('แผนการดำเนินงาน')) {
-        if (titleLbl) titleLbl.textContent = 'หัวข้อกิจกรรม / มติที่ต้องติดตาม';
-        html = `
-          <div class="pr-form-grid">
-            <div class="field"><label>กำหนดเสร็จ (Due Date)</label><input type="date" data-lbl="กำหนดเสร็จ" class="qms-df"></div>
-            <div class="field"><label>อ้างอิงครั้งที่ประชุม / แผน</label><input type="text" data-lbl="อ้างอิง" class="qms-df" placeholder="เช่น MR 1/2026"></div>
-          </div>
-          <div class="field"><label>รายละเอียดการดำเนินการ / หลักฐานปิดงาน</label><textarea rows="3" data-lbl="รายละเอียด" class="qms-df" required></textarea></div>`;
-
-      } else if (catName.includes('การประชุมทบทวน')) {
-        if (titleLbl) titleLbl.textContent = 'ครั้งที่ประชุมทบทวนฝ่ายบริหาร (เช่น ครั้งที่ 1/2026)';
-        html = `
-          <div class="field"><label>วันที่ประชุม</label><input type="date" data-lbl="วันที่ประชุม" class="qms-df" required></div>
-          <div class="field"><label>การเปลี่ยนแปลงปัจจัยภายนอก/ภายใน</label><textarea rows="2" data-lbl="ปัจจัยเปลี่ยนแปลง" class="qms-df"></textarea></div>
-          <div class="field"><label>ความเพียงพอของทรัพยากร</label><textarea rows="2" data-lbl="ทรัพยากร" class="qms-df"></textarea></div>
-          <div class="field"><label>มติและข้อสั่งการจากผู้บริหาร</label><textarea rows="3" data-lbl="มติผู้บริหาร" class="qms-df" required></textarea></div>`;
-
-      } else {
-        if (titleLbl) titleLbl.textContent = 'หัวข้อ / รายการ';
-        html = `
-          <div class="field" style="margin:0;">
-            <label>รายละเอียด / ค่าที่วัดได้ / แผนควบคุม</label>
-            <textarea name="RawDetail" rows="4" required></textarea>
-          </div>`;
-      }
-
-      box.innerHTML = html;
-    }
-
-    function submitQMSV2(e, recordId) {
+    function submitPolicyModal(e) {
       e.preventDefault();
       const fd = new FormData(e.target);
-      const data = {
-        Category: fd.get('Category'),
-        Clause: fd.get('Clause'),
-        Title: fd.get('Title'),
-        Status: fd.get('Status'),
-        Owner: fd.get('Owner')
-      };
-
-      // รวมค่าจากทุกช่อง Dynamic Form (data-lbl) เข้าเป็นข้อความ Detail ที่อ่านง่าย
-      const rawDetail = fd.get('RawDetail');
-      if (rawDetail !== null) {
-        data.Detail = rawDetail;
-      } else {
-        const lines = Array.from(e.target.querySelectorAll('.qms-df'))
-          .map(el => {
-            const val = (el.value || '').trim();
-            return val ? `${el.dataset.lbl}: ${val}` : '';
-          })
-          .filter(Boolean);
-        data.Detail = lines.join('\n');
-      }
-
+      const aspect = fd.get('aspect');
+      const detail = JSON.stringify({
+        aspect, rev: fd.get('rev'), date: fd.get('date'), text: fd.get('text'), fileUrl: fd.get('fileUrl') || ''
+      });
       closeModal(); showLoader(true);
-      if (recordId) {
-        data.RecordID = recordId;
-        google.script.run.withSuccessHandler(() => refreshData()).updateQMSRecord(data);
-      } else {
-        google.script.run.withSuccessHandler(() => refreshData()).addQMSRecord(data);
-      }
+      google.script.run.withSuccessHandler(() => refreshData()).addQMSRecord({
+        Category: 'นโยบาย', Clause: '5.2', Title: `นโยบาย${aspect}`, Detail: detail, Status: 'ใช้งานอยู่', Owner: 'ฝ่ายบริหาร'
+      });
     }
 
+    // =====================================================================
+    // 2. การ์ดการประเมินความเสี่ยง (ทะเบียนความเสี่ยง + O x S Matrix 3x3)
+    // =====================================================================
+    function getRiskLevel_(o, s) {
+      const score = Number(o || 0) * Number(s || 0);
+      if (score >= 7) return { score, level: 'H', label: 'สูง (H)', cls: 'overdue' };
+      if (score >= 4) return { score, level: 'M', label: 'กลาง (M)', cls: 'soon' };
+      return { score, level: 'L', label: 'ต่ำ (L)', cls: 'done' };
+    }
+
+    function renderISORiskCard(allQms) {
+      const list = allQms.filter(r => r.Category === 'การประเมินความเสี่ยง');
+      const savedAspects = JSON.parse(localStorage.getItem('rh_riskAspects') || '[]');
+      const aspects = Array.from(new Set([...DEFAULT_RISK_ASPECTS, ...savedAspects]));
+      const curAspect = state.isoRiskAspect || 'all';
+      const filtered = list.filter(r => {
+        if (curAspect === 'all') return true;
+        const j = parseQmsJson_(r.Detail);
+        return j && j.aspect === curAspect;
+      });
+
+      return `
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px;">
+          <div class="section-title" style="margin:0;"><i data-lucide="shield-alert" style="width:16px;"></i> ทะเบียนความเสี่ยง (${list.length})</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button class="btn btn-sm" onclick="addCustomRiskAspect()">+ เพิ่มด้านความเสี่ยง</button>
+            <button class="btn btn-primary btn-sm" onclick="openRiskModal()">+ เพิ่มความเสี่ยง</button>
+          </div>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;">
+          <button class="btn btn-sm ${curAspect==='all'?'btn-primary':''}" onclick="state.isoRiskAspect='all';renderView();">ทั้งหมด</button>
+          ${aspects.map(a => `<button class="btn btn-sm ${curAspect===a?'btn-primary':''}" onclick="state.isoRiskAspect='${a.replace(/'/g,"\\'")}';renderView();">${a}</button>`).join('')}
+        </div>
+        <div class="gantt-wrap">
+          <table class="gantt-table" style="min-width:820px;">
+            <thead>
+              <tr>
+                <th>ด้าน</th>
+                <th style="text-align:left;padding-left:10px;">กระบวนการ</th>
+                <th style="text-align:left;padding-left:10px;">ความเสี่ยง / ผลกระทบ</th>
+                <th>โอกาส (O)</th><th>รุนแรง (S)</th><th>O×S (ระดับ)</th>
+                <th style="text-align:left;padding-left:10px;">มาตรการป้องกัน</th>
+                <th>จัดการ</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${filtered.length === 0
+                ? '<tr><td colspan="8" style="padding:20px;color:var(--muted);">ยังไม่มีรายการในทะเบียนความเสี่ยง</td></tr>'
+                : filtered.map(r => {
+                    const j = parseQmsJson_(r.Detail) || {};
+                    const lv = getRiskLevel_(j.o, j.s);
+                    return `<tr>
+                      <td><span class="badge doing">${j.aspect || '-'}</span></td>
+                      <td style="text-align:left;padding-left:10px;"><b>${j.process || r.Title}</b></td>
+                      <td style="text-align:left;padding-left:10px;white-space:normal;">
+                        <div><b>ความเสี่ยง:</b> ${j.risk || '-'}</div>
+                        <div style="font-size:10.5px;color:var(--muted);"><b>ผลกระทบ:</b> ${j.impact || '-'}</div>
+                      </td>
+                      <td>${j.o || '-'}</td>
+                      <td>${j.s || '-'}</td>
+                      <td><span class="badge ${lv.cls}">${lv.score} (${lv.level})</span></td>
+                      <td style="text-align:left;padding-left:10px;white-space:normal;">${j.control || '-'}</td>
+                      <td><button class="btn btn-sm" style="color:var(--red);padding:2px 8px;font-size:11px;" onclick="confirmDeleteQMS('${r.RecordID}')">ลบ</button></td>
+                    </tr>`;
+                  }).join('')}
+            </tbody>
+          </table>
+        </div>`;
+    }
+
+    function addCustomRiskAspect() {
+      const name = prompt('ระบุชื่อด้านความเสี่ยงที่ต้องการเพิ่ม (เช่น อาชีวอนามัย / การเงิน / ไอที):', '');
+      if (!name || !name.trim()) return;
+      const saved = JSON.parse(localStorage.getItem('rh_riskAspects') || '[]');
+      if (!saved.includes(name.trim())) {
+        saved.push(name.trim());
+        localStorage.setItem('rh_riskAspects', JSON.stringify(saved));
+      }
+      renderView();
+    }
+
+    function openRiskModal() {
+      const savedAspects = JSON.parse(localStorage.getItem('rh_riskAspects') || '[]');
+      const aspects = Array.from(new Set([...DEFAULT_RISK_ASPECTS, ...savedAspects]));
+      openModal(`
+        <h3 style="margin-top:0;">+ ประเมินความเสี่ยงใหม่</h3>
+        <form onsubmit="submitRiskModal(event)">
+          <div class="field"><label>ด้านความเสี่ยง</label><select name="aspect" required>${aspects.map(a => `<option value="${a}">${a}</option>`).join('')}</select></div>
+          <div class="field"><label>กระบวนการที่ประเมิน</label><input name="process" required placeholder="เช่น กระบวนการผลิต / จัดส่ง"></div>
+          <div class="field"><label>ความเสี่ยง</label><textarea name="risk" rows="2" required></textarea></div>
+          <div class="field"><label>ผลกระทบ</label><textarea name="impact" rows="2" required></textarea></div>
+          <div class="pr-form-grid">
+            <div class="field">
+              <label>โอกาสเกิด (O: 1–3)</label>
+              <select name="o" id="riskO" onchange="updateRiskPreview()">
+                <option value="1">1 - น้อย</option><option value="2">2 - ปานกลาง</option><option value="3">3 - สูง</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>ความรุนแรง (S: 1–3)</label>
+              <select name="s" id="riskS" onchange="updateRiskPreview()">
+                <option value="1">1 - น้อย</option><option value="2">2 - ปานกลาง</option><option value="3">3 - สูง</option>
+              </select>
+            </div>
+          </div>
+          <div id="riskScorePreview" style="padding:10px;border-radius:12px;background:#f1f5f9;text-align:center;font-weight:700;margin-bottom:12px;">
+            คะแนน O × S = 1 → ระดับ L (ต่ำ)
+          </div>
+          <div class="field"><label>มาตรการป้องกัน / ควบคุม</label><textarea name="control" rows="2" required></textarea></div>
+          <div class="field"><label>ผู้รับผิดชอบ</label><input name="owner" required></div>
+          <button type="submit" class="btn btn-primary" style="width:100%;">บันทึกเข้าทะเบียนความเสี่ยง</button>
+        </form>`);
+    }
+
+    function updateRiskPreview() {
+      const o = Number(document.getElementById('riskO')?.value || 1);
+      const s = Number(document.getElementById('riskS')?.value || 1);
+      const lv = getRiskLevel_(o, s);
+      const el = document.getElementById('riskScorePreview');
+      if (el) el.innerHTML = `คะแนน O × S = <b>${lv.score}</b> / 9 → <span class="badge ${lv.cls}">${lv.label}</span>`;
+    }
+
+    function submitRiskModal(e) {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const o = Number(fd.get('o')), s = Number(fd.get('s'));
+      const lv = getRiskLevel_(o, s);
+      const detail = JSON.stringify({
+        aspect: fd.get('aspect'), process: fd.get('process'), risk: fd.get('risk'),
+        impact: fd.get('impact'), o, s, score: lv.score, level: lv.level, control: fd.get('control')
+      });
+      closeModal(); showLoader(true);
+      google.script.run.withSuccessHandler(() => refreshData()).addQMSRecord({
+        Category: 'การประเมินความเสี่ยง', Clause: '6.1', Title: `${fd.get('process')}: ${fd.get('risk')}`,
+        Detail: detail, Status: lv.level === 'H' ? 'ความเสี่ยงสูง (H)' : (lv.level === 'M' ? 'ความเสี่ยงกลาง (M)' : 'ปกติ (L)'),
+        Owner: fd.get('owner')
+      });
+    }
+
+    // =====================================================================
+    // 3. การ์ดวัตถุประสงค์คุณภาพ & ติดตามผล KPI
+    // =====================================================================
+    function renderISOKPICard(allQms) {
+      const masters = allQms.filter(r => r.Category === 'KPI_MASTER');
+      const logs = allQms.filter(r => r.Category === 'วัตถุประสงค์คุณภาพและติดตามผล (KPI)');
+      return `
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px;">
+          <div class="section-title" style="margin:0;"><i data-lucide="target" style="width:16px;"></i> วัตถุประสงค์คุณภาพ (KPI)</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button class="btn btn-sm" onclick="openKPIMasterModal()">+ ขึ้นทะเบียน KPI</button>
+            <button class="btn btn-primary btn-sm" onclick="openKPILogModal()">+ บันทึกผล KPI</button>
+          </div>
+        </div>
+
+        <div class="section-title" style="font-size:13px;margin:8px 0;">ทะเบียนวัตถุประสงค์คุณภาพ (${masters.length})</div>
+        <div class="gantt-wrap" style="margin-bottom:16px;">
+          <table class="gantt-table" style="min-width:650px;">
+            <thead><tr><th style="text-align:left;padding-left:10px;">หัวข้อ KPI</th><th>วิธีการวัดผล</th><th>เป้าหมาย</th><th>รอบวัดผล</th><th>จัดการ</th></tr></thead>
+            <tbody>
+              ${masters.length === 0
+                ? '<tr><td colspan="5" style="padding:18px;color:var(--muted);">ยังไม่มีทะเบียน KPI กด "+ ขึ้นทะเบียน KPI" ได้เลยครับ</td></tr>'
+                : masters.map(m => {
+                    const j = parseQmsJson_(m.Detail) || {};
+                    return `<tr>
+                      <td style="text-align:left;padding-left:10px;"><b>${m.Title}</b></td>
+                      <td>${j.method || '-'}</td>
+                      <td><span class="badge doing">${j.target || '-'}</span></td>
+                      <td>${j.period || '-'}</td>
+                      <td><button class="btn btn-sm" style="color:var(--red);padding:2px 8px;font-size:11px;" onclick="confirmDeleteQMS('${m.RecordID}')">ลบ</button></td>
+                    </tr>`;
+                  }).join('')}
+            </tbody>
+          </table>
+        </div>
+
+        <div class="section-title" style="font-size:13px;margin:8px 0;">ประวัติผลการดำเนินงาน KPI (${logs.length})</div>
+        <div class="gantt-wrap">
+          <table class="gantt-table" style="min-width:650px;">
+            <thead><tr><th>รอบ/วันที่</th><th style="text-align:left;padding-left:10px;">หัวข้อ KPI</th><th>เป้าหมาย</th><th>ผลจริง</th><th>สถานะ</th></tr></thead>
+            <tbody>
+              ${logs.length === 0
+                ? '<tr><td colspan="5" style="padding:18px;color:var(--muted);">ยังไม่มีการบันทึกผล KPI</td></tr>'
+                : [...logs].reverse().map(l => {
+                    const j = parseQmsJson_(l.Detail) || {};
+                    return `<tr>
+                      <td>${j.periodLabel || l.UpdatedAt}</td>
+                      <td style="text-align:left;padding-left:10px;"><b>${l.Title}</b></td>
+                      <td>${j.target || '-'}</td>
+                      <td><b>${j.actual || '-'}</b></td>
+                      <td><span class="badge ${l.Status==='ผ่าน'?'done':'overdue'}">${l.Status}</span></td>
+                    </tr>`;
+                  }).join('')}
+            </tbody>
+          </table>
+        </div>`;
+    }
+
+    function openKPIMasterModal() {
+      openModal(`
+        <h3 style="margin-top:0;">+ ขึ้นทะเบียนวัตถุประสงค์คุณภาพ (KPI)</h3>
+        <form onsubmit="submitKPIMaster(event)">
+          <div class="field"><label>หัวข้อ KPI</label><input name="title" required placeholder="เช่น อัตราของเสีย (Reject Rate)"></div>
+          <div class="field"><label>วิธีการวัดผล / สูตรคำนวณ</label><textarea name="method" rows="2" required></textarea></div>
+          <div class="pr-form-grid">
+            <div class="field"><label>เป้าหมาย</label><input name="target" required placeholder="เช่น < 2% หรือ >= 98%"></div>
+            <div class="field">
+              <label>ระยะเวลาวัดผล</label>
+              <select name="period">
+                <option value="ทุกเดือน">ทุกเดือน</option>
+                <option value="ทุกไตรมาส">ทุกไตรมาส</option>
+                <option value="ทุกครึ่งปี">ทุกครึ่งปี</option>
+                <option value="ทุกปี">ทุกปี</option>
+              </select>
+            </div>
+          </div>
+          <div class="field"><label>ผู้รับผิดชอบ</label><input name="owner" required></div>
+          <button type="submit" class="btn btn-primary" style="width:100%;">ขึ้นทะเบียน KPI</button>
+        </form>`);
+    }
+
+    function submitKPIMaster(e) {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const detail = JSON.stringify({ method: fd.get('method'), target: fd.get('target'), period: fd.get('period') });
+      closeModal(); showLoader(true);
+      google.script.run.withSuccessHandler(() => refreshData()).addQMSRecord({
+        Category: 'KPI_MASTER', Clause: '6.2', Title: fd.get('title'), Detail: detail, Status: 'ใช้งานอยู่', Owner: fd.get('owner')
+      });
+    }
+
+    function openKPILogModal() {
+      const masters = (state.qmsRecords || []).filter(r => r.Category === 'KPI_MASTER');
+      if (masters.length === 0) { alert('กรุณาขึ้นทะเบียน KPI ก่อนบันทึกผลครับ'); return; }
+      openModal(`
+        <h3 style="margin-top:0;">+ บันทึกผล KPI</h3>
+        <form onsubmit="submitKPILog(event)">
+          <div class="field">
+            <label>เลือกหัวข้อ KPI จากทะเบียน</label>
+            <select name="masterId" required onchange="onKPISelectChange(this)">
+              ${masters.map(m => {
+                const j = parseQmsJson_(m.Detail) || {};
+                return `<option value="${m.RecordID}" data-title="${m.Title}" data-target="${j.target||''}" data-period="${j.period||''}">${m.Title} (เป้า: ${j.target||'-'})</option>`;
+              }).join('')}
+            </select>
+          </div>
+          <div id="kpiTargetHint" class="item-sub" style="margin-bottom:8px;color:var(--blue);font-weight:600;"></div>
+          <div class="pr-form-grid">
+            <div class="field"><label>ประจำเดือน / รอบ</label><input type="month" name="periodLabel" value="${new Date().toISOString().slice(0,7)}" required></div>
+            <div class="field"><label>ผลงานที่ทำได้จริง</label><input name="actual" required placeholder="เช่น 1.2%"></div>
+          </div>
+          <div class="field">
+            <label>ประเมินผล</label>
+            <select name="result"><option value="ผ่าน">ผ่านเป้าหมาย</option><option value="ไม่ผ่าน">ไม่ผ่านเป้าหมาย</option></select>
+          </div>
+          <div class="field"><label>ผู้บันทึก</label><input name="owner" required></div>
+          <button type="submit" class="btn btn-primary" style="width:100%;">บันทึกผล KPI</button>
+        </form>`);
+      const sel = document.querySelector('select[name="masterId"]');
+      if (sel) onKPISelectChange(sel);
+    }
+
+    function onKPISelectChange(sel) {
+      const opt = sel.options[sel.selectedIndex];
+      const hint = document.getElementById('kpiTargetHint');
+      if (hint && opt) hint.textContent = `เป้าหมาย: ${opt.dataset.target || '-'} · รอบวัดผล: ${opt.dataset.period || '-'}`;
+    }
+
+    function submitKPILog(e) {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const sel = e.target.masterId;
+      const opt = sel.options[sel.selectedIndex];
+      const detail = JSON.stringify({
+        masterId: fd.get('masterId'), target: opt.dataset.target || '', actual: fd.get('actual'), periodLabel: fd.get('periodLabel')
+      });
+      closeModal(); showLoader(true);
+      google.script.run.withSuccessHandler(() => refreshData()).addQMSRecord({
+        Category: 'วัตถุประสงค์คุณภาพและติดตามผล (KPI)', Clause: '6.2', Title: opt.dataset.title || '',
+        Detail: detail, Status: fd.get('result'), Owner: fd.get('owner')
+      });
+    }
+
+    // =====================================================================
+    // 4. การ์ดแผนการดำเนินงานระบบบริหารคุณภาพ (Gantt รายเดือน/สัปดาห์ PDF)
+    // =====================================================================
+    function renderISOPlanCard(allQms) {
+      const list = allQms.filter(r => r.Category === 'แผนการดำเนินงานระบบบริหารคุณภาพ');
+      return `
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px;">
+          <div class="section-title" style="margin:0;"><i data-lucide="calendar-check-2" style="width:16px;"></i> แผนการดำเนินงานระบบบริหารคุณภาพ (${list.length})</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button class="btn btn-sm" onclick="printISOPlanGanttPDF()">
+              <i data-lucide="file-down" style="width:14px;"></i> ดาวน์โหลดแผน Gantt (PDF)
+            </button>
+            <button class="btn btn-primary btn-sm" onclick="openISOPlanModal()">+ แผนการดำเนินงาน</button>
+          </div>
+        </div>
+        <div class="gantt-wrap">
+          <table class="gantt-table" style="min-width:650px;">
+            <thead><tr><th style="text-align:left;padding-left:10px;">หัวข้อกิจกรรม</th><th>เริ่มต้น</th><th>สิ้นสุด</th><th>ผู้รับผิดชอบ</th><th>จัดการ</th></tr></thead>
+            <tbody>
+              ${list.length === 0
+                ? '<tr><td colspan="5" style="padding:20px;color:var(--muted);">ยังไม่มีแผนการดำเนินงาน กด "+ แผนการดำเนินงาน" ได้เลยครับ</td></tr>'
+                : list.map(r => {
+                    const j = parseQmsJson_(r.Detail) || {};
+                    return `<tr>
+                      <td style="text-align:left;padding-left:10px;"><b>${r.Title}</b></td>
+                      <td>${j.start || '-'}</td><td>${j.end || '-'}</td>
+                      <td>${r.Owner || '-'}</td>
+                      <td><button class="btn btn-sm" style="color:var(--red);padding:2px 8px;font-size:11px;" onclick="confirmDeleteQMS('${r.RecordID}')">ลบ</button></td>
+                    </tr>`;
+                  }).join('')}
+            </tbody>
+          </table>
+        </div>`;
+    }
+
+    function openISOPlanModal() {
+      const today = new Date().toISOString().slice(0, 10);
+      openModal(`
+        <h3 style="margin-top:0;">+ แผนการดำเนินงานระบบบริหารคุณภาพ</h3>
+        <form onsubmit="submitISOPlanModal(event)">
+          <div class="field"><label>หัวข้อ</label><input name="title" required placeholder="เช่น ตรวจติดตามภายในรอบที่ 1"></div>
+          <div class="pr-form-grid">
+            <div class="field"><label>วันที่เริ่ม</label><input type="date" name="start" value="${today}" required></div>
+            <div class="field"><label>วันที่สิ้นสุด</label><input type="date" name="end" value="${today}" required></div>
+          </div>
+          <div class="field"><label>ผู้รับผิดชอบ</label><input name="owner" required></div>
+          <button type="submit" class="btn btn-primary" style="width:100%;">บันทึกแผนงาน</button>
+        </form>`);
+    }
+
+    function submitISOPlanModal(e) {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const detail = JSON.stringify({ start: fd.get('start'), end: fd.get('end') });
+      closeModal(); showLoader(true);
+      google.script.run.withSuccessHandler(() => refreshData()).addQMSRecord({
+        Category: 'แผนการดำเนินงานระบบบริหารคุณภาพ', Clause: '6.3', Title: fd.get('title'),
+        Detail: detail, Status: 'ตามแผน', Owner: fd.get('owner')
+      });
+    }
+
+    // สร้าง PDF Gantt Chart แนวนอน: เดือนด้านบน + สัปดาห์ (W1-W4) + วันที่ตัวเล็ก 01 02
+    function printISOPlanGanttPDF() {
+      const list = (state.qmsRecords || []).filter(r => r.Category === 'แผนการดำเนินงานระบบบริหารคุณภาพ');
+      if (list.length === 0) { alert('ยังไม่มีแผนการดำเนินงานให้ดาวน์โหลดครับ'); return; }
+
+      const thaiMonths = ['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
+      const year = new Date().getFullYear();
+
+      const rowsHtml = list.map((r, idx) => {
+        const j = parseQmsJson_(r.Detail) || {};
+        const sDate = j.start ? new Date(j.start) : null;
+        const eDate = j.end ? new Date(j.end) : sDate;
+        let cells = '';
+        for (let m = 0; m < 12; m++) {
+          for (let w = 0; w < 4; w++) {
+            const wStart = new Date(year, m, w * 7 + 1);
+            const wEnd = new Date(year, m, w === 3 ? 31 : (w + 1) * 7);
+            const hit = sDate && eDate && eDate >= wStart && sDate <= wEnd;
+            const dLabel = String(w * 7 + 1).padStart(2, '0');
+            cells += `<td class="${hit ? 'bar-on' : ''}">${hit ? dLabel : ''}</td>`;
+          }
+        }
+        return `<tr>
+          <td style="text-align:left;padding:4px 6px;white-space:nowrap;"><b>${idx + 1}. ${r.Title}</b><div style="font-size:8px;color:#64748b;">${r.Owner || '-'}</div></td>
+          ${cells}
+        </tr>`;
+      }).join('');
+
+      const win = window.open('', '_blank', 'width=1150,height=780');
+      if (!win) { alert('กรุณาอนุญาต Pop-up เพื่อพิมพ์ PDF ครับ'); return; }
+      win.document.open();
+      win.document.write(`<!DOCTYPE html><html lang="th"><head><meta charset="UTF-8"><title>QMS Action Plan Gantt ${year}</title>
+        <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;600;700&display=swap" rel="stylesheet">
+        <style>
+          @page { size: A4 landscape; margin: 8mm; }
+          * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+          body { font-family: 'Noto Sans Thai', sans-serif; margin: 0; padding: 12px; color: #0f172a; }
+          h1 { font-size: 16px; margin: 0 0 8px; }
+          table { width: 100%; border-collapse: collapse; font-size: 8.5px; }
+          th, td { border: 1px solid #cbd5e1; padding: 2px 1px; text-align: center; }
+          th.m-head { background: #0f2a4a; color: #fff; font-size: 9px; padding: 4px 0; }
+          th.w-head { background: #eef2f7; color: #475569; font-size: 7px; }
+          td.bar-on { background: #2563eb; color: #fff; font-size: 6.5px; font-weight: 700; }
+          .no-print { text-align: center; margin-bottom: 10px; }
+          @media print { .no-print { display: none; } }
+        </style></head><body>
+          <div class="no-print"><button onclick="window.print()" style="padding:8px 20px;border-radius:999px;border:none;background:#0f2a4a;color:#fff;cursor:pointer;">สั่งพิมพ์ / บันทึก PDF (A4 แนวนอน)</button></div>
+          <h1>แผนการดำเนินงานระบบบริหารคุณภาพ (QMS Action Plan) ประจำปี ${year + 543}</h1>
+          <table>
+            <thead>
+              <tr>
+                <th class="m-head" rowspan="2" style="width:190px;">กิจกรรม / ผู้รับผิดชอบ</th>
+                ${thaiMonths.map(m => `<th class="m-head" colspan="4">${m}</th>`).join('')}
+              </tr>
+              <tr>
+                ${thaiMonths.map(() => ['01','08','15','22'].map(d => `<th class="w-head">${d}</th>`).join('')).join('')}
+              </tr>
+            </thead>
+            <tbody>${rowsHtml}</tbody>
+          </table>
+        </body></html>`);
+      win.document.close();
+    }
+    
+    
     function confirmDeleteQMS(recordId) {
       if (!confirm('ต้องการลบรายการนี้ใช่หรือไม่?')) return;
       showLoader(true);
