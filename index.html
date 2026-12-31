@@ -11841,6 +11841,7 @@ function submitAddCalLog(e) {
     }
 
     // ===== Modal เพิ่ม / แก้ไขรายการ QMS =====
+// ===== Modal เพิ่ม / แก้ไขรายการ QMS แบบ Dynamic Form (เปลี่ยนช่องกรอกตามข้อกำหนดอัตโนมัติ) =====
     function openQMSModalV2(groupType = 'ISO9001', recordId = '') {
       const existing = recordId ? (state.qmsRecords || []).find(r => String(r.RecordID) === String(recordId)) : null;
       const customCats = (state.qmsCategories || []);
@@ -11852,33 +11853,258 @@ function submitAddCalLog(e) {
       const matchedCat = allCats.find(c => c.Name === defaultCat);
 
       openModal(`
-        <h3 style="margin-top:0;">${existing ? 'แก้ไขรายการ' : 'เพิ่มรายการใหม่'} (${groupType === 'ISO9001' ? 'ISO 9001' : 'Customer Req.'})</h3>
-        <form onsubmit="submitQMSV2(event, '${recordId}')">
-          <div class="field">
-            <label>หมวดหมู่</label>
-            <select name="Category" required>
-              ${allCats.map(c => `<option value="${c.Name}" ${defaultCat === c.Name ? 'selected' : ''}>[${c.Clause}] ${c.Name}</option>`).join('')}
-            </select>
+        <h3 style="margin-top:0;">${existing ? 'แก้ไขรายการ' : 'บันทึกรายการใหม่'} (${groupType === 'ISO9001' ? 'ISO 9001' : 'Customer Req.'})</h3>
+        <form id="qmsDynamicForm" onsubmit="submitQMSV2(event, '${recordId}')">
+          <div class="pr-form-grid">
+            <div class="field">
+              <label>หมวดหมู่ / ข้อกำหนด</label>
+              <select name="Category" id="qmsCatSelect" required onchange="renderQMSDynamicFields(this.value)">
+                ${allCats.map(c => `<option value="${c.Name}" data-clause="${c.Clause}" ${defaultCat === c.Name ? 'selected' : ''}>[${c.Clause}] ${c.Name}</option>`).join('')}
+              </select>
+            </div>
+            <div class="field">
+              <label>เลขข้อกำหนด (Clause)</label>
+              <input name="Clause" id="qmsClauseInput" value="${existing ? (existing.Clause || '') : (matchedCat ? matchedCat.Clause : '')}" required>
+            </div>
           </div>
-          <div class="field"><label>ข้อกำหนด / Clause</label><input name="Clause" value="${existing ? (existing.Clause || '') : (matchedCat ? matchedCat.Clause : '')}" required></div>
-          <div class="field"><label>หัวข้อ / รายการ</label><input name="Title" value="${existing ? String(existing.Title || '').replace(/"/g, '"') : ''}" required placeholder="เช่น นัดประชุมทบทวนฝ่ายบริหาร ครั้งที่ 1/2026 หรือ NCR-001 (Internal Audit)"></div>
-          <div class="field"><label>รายละเอียด / แผนแก้ไข / กำหนดเสร็จ / แหล่งที่มา</label><textarea name="Detail" rows="4" required>${existing ? (existing.Detail || '') : ''}</textarea></div>
+
           <div class="field">
-            <label>สถานะ</label>
-            <select name="Status">
-              ${['ปกติ','กำลังดำเนินการ','รอดำเนินการ','เปิดอยู่ (CAR)','รอทวนสอบ','ปิดแล้ว','สมบูรณ์','ผ่าน','ไม่ผ่าน'].map(st =>
-                `<option value="${st}" ${(existing ? existing.Status : 'ปกติ') === st ? 'selected' : ''}>${st}</option>`
-              ).join('')}
-            </select>
+            <label id="qmsTitleLabel">หัวข้อ / รายการ</label>
+            <input name="Title" id="qmsTitleInput" value="${existing ? String(existing.Title || '').replace(/"/g, '"') : ''}" required>
           </div>
-          <div class="field"><label>ผู้รับผิดชอบ / ผู้ตรวจ</label><input name="Owner" value="${existing ? (existing.Owner || '') : ''}" required></div>
-          <button type="submit" class="btn btn-primary" style="width:100%;">${existing ? 'บันทึกการแก้ไข' : 'บันทึกรายการ'}</button>
+
+          <!-- พื้นที่ช่องกรอกเฉพาะตามแต่ละข้อกำหนด -->
+          <div id="qmsDynamicFieldsBox" style="display:grid;gap:10px;margin-bottom:12px;"></div>
+
+          <div class="pr-form-grid">
+            <div class="field">
+              <label>สถานะ</label>
+              <select name="Status" id="qmsStatusSelect">
+                ${['ปกติ','กำลังดำเนินการ','รอดำเนินการ','เปิดอยู่ (CAR)','รอทวนสอบ','ปิดแล้ว','สมบูรณ์','ผ่าน','ไม่ผ่าน'].map(st =>
+                  `<option value="${st}" ${(existing ? existing.Status : 'ปกติ') === st ? 'selected' : ''}>${st}</option>`
+                ).join('')}
+              </select>
+            </div>
+            <div class="field">
+              <label>ผู้รับผิดชอบ / ผู้ตรวจ</label>
+              <input name="Owner" value="${existing ? (existing.Owner || '') : ''}" required>
+            </div>
+          </div>
+
+          <button type="submit" class="btn btn-primary" style="width:100%;font-size:15px;padding:11px;">
+            ${existing ? 'บันทึกการแก้ไข' : 'บันทึกรายการ'}
+          </button>
         </form>`);
+
+      renderQMSDynamicFields(defaultCat, existing ? (existing.Detail || '') : '');
+    }
+
+    function renderQMSDynamicFields(catName, existingDetail = '') {
+      const box = document.getElementById('qmsDynamicFieldsBox');
+      const titleLbl = document.getElementById('qmsTitleLabel');
+      const clauseInp = document.getElementById('qmsClauseInput');
+      const catSel = document.getElementById('qmsCatSelect');
+      if (!box) return;
+
+      if (catSel) {
+        const opt = catSel.options[catSel.selectedIndex];
+        if (opt && opt.dataset.clause && clauseInp && !clauseInp.value) {
+          clauseInp.value = opt.dataset.clause;
+        }
+      }
+
+      // ถ้าเป็นการ "แก้ไขรายการเก่า" ให้โชว์กล่องรายละเอียดเดิมให้แก้ตรง ๆ จะได้ไม่เสียข้อมูลเดิม
+      if (existingDetail) {
+        box.innerHTML = `
+          <div class="field" style="margin:0;">
+            <label>รายละเอียดทั้งหมด</label>
+            <textarea name="RawDetail" rows="5" required>${existingDetail}</textarea>
+          </div>`;
+        return;
+      }
+
+      let html = '';
+
+      if (catName.includes('นัดหมายการประชุม')) {
+        if (titleLbl) titleLbl.textContent = 'หัวข้อการประชุม';
+        html = `
+          <div class="pr-form-grid">
+            <div class="field"><label>วันที่ประชุม</label><input type="date" data-lbl="วันที่ประชุม" class="qms-df" required></div>
+            <div class="field"><label>เวลา</label><input type="time" data-lbl="เวลา" class="qms-df"></div>
+          </div>
+          <div class="field"><label>สถานที่ / ลิงก์ประชุม</label><input type="text" data-lbl="สถานที่" class="qms-df" placeholder="เช่น ห้องประชุม 1 / Google Meet"></div>
+          <div class="field"><label>ผู้เข้าร่วม</label><input type="text" data-lbl="ผู้เข้าร่วม" class="qms-df" placeholder="เช่น ฝ่ายบริหาร, หัวหน้าแผนกทุกฝ่าย"></div>
+          <div class="field"><label>วาระการประชุม</label><textarea rows="3" data-lbl="วาระ" class="qms-df"></textarea></div>`;
+
+      } else if (catName.includes('ความไม่สอดคล้อง')) {
+        if (titleLbl) titleLbl.textContent = 'เลขที่ NCR / หัวข้อปัญหาที่พบ';
+        html = `
+          <div class="pr-form-grid">
+            <div class="field">
+              <label>แหล่งที่มา</label>
+              <select data-lbl="แหล่งที่มา" class="qms-df">
+                <option value="Internal Audit">Internal Audit</option>
+                <option value="External Audit (ลูกค้า/CB)">External Audit (ลูกค้า/CB)</option>
+                <option value="Customer Complaint">ข้อร้องเรียนลูกค้า</option>
+                <option value="Process / QC">กระบวนการผลิต / QC</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>ระดับความรุนแรง</label>
+              <select data-lbl="ระดับ" class="qms-df">
+                <option value="Minor NC">Minor NC</option>
+                <option value="Major NC">Major NC</option>
+                <option value="Observation (OFI)">Observation / ข้อสังเกต</option>
+              </select>
+            </div>
+          </div>
+          <div class="field"><label>รายละเอียดปัญหา / หลักฐานที่พบ</label><textarea rows="2" data-lbl="รายละเอียดปัญหา" class="qms-df" required></textarea></div>
+          <div class="field"><label>การวิเคราะห์สาเหตุ (Root Cause)</label><textarea rows="2" data-lbl="สาเหตุ" class="qms-df"></textarea></div>
+          <div class="field"><label>แผนแก้ไขและป้องกัน (CAPA)</label><textarea rows="2" data-lbl="แผนแก้ไข" class="qms-df"></textarea></div>
+          <div class="field"><label>กำหนดแล้วเสร็จ (Due Date)</label><input type="date" data-lbl="กำหนดเสร็จ" class="qms-df"></div>`;
+
+      } else if (catName.includes('ความเสี่ยง')) {
+        if (titleLbl) titleLbl.textContent = 'ชื่อประเด็นความเสี่ยง / โอกาส';
+        html = `
+          <div class="pr-form-grid">
+            <div class="field">
+              <label>ประเภท</label>
+              <select data-lbl="ประเภท" class="qms-df">
+                <option value="ความเสี่ยง (Risk)">ความเสี่ยง (Risk)</option>
+                <option value="โอกาส (Opportunity)">โอกาส (Opportunity)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>ระดับความเสี่ยง</label>
+              <select data-lbl="ระดับ" class="qms-df">
+                <option value="ต่ำ (Low)">ต่ำ (Low)</option>
+                <option value="กลาง (Medium)">กลาง (Medium)</option>
+                <option value="สูง (High)">สูง (High)</option>
+              </select>
+            </div>
+          </div>
+          <div class="field"><label>กระบวนการ / แผนกที่เกี่ยวข้อง</label><input type="text" data-lbl="กระบวนการ" class="qms-df" placeholder="เช่น ฝ่ายผลิต / คลังสินค้า"></div>
+          <div class="field"><label>ผลกระทบที่อาจเกิดขึ้น</label><textarea rows="2" data-lbl="ผลกระทบ" class="qms-df"></textarea></div>
+          <div class="field"><label>มาตรการควบคุม / แผนจัดการ</label><textarea rows="2" data-lbl="มาตรการจัดการ" class="qms-df" required></textarea></div>`;
+
+      } else if (catName.includes('KPI') || catName.includes('วัตถุประสงค์คุณภาพ')) {
+        if (titleLbl) titleLbl.textContent = 'ชื่อตัวชี้วัด (KPI)';
+        html = `
+          <div class="pr-form-grid">
+            <div class="field"><label>เป้าหมาย (Target)</label><input type="text" data-lbl="เป้าหมาย" class="qms-df" placeholder="เช่น < 2% หรือ >= 98%" required></div>
+            <div class="field"><label>ผลงานจริง (Actual)</label><input type="text" data-lbl="ผลงานจริง" class="qms-df" placeholder="เช่น 1.4%"></div>
+          </div>
+          <div class="pr-form-grid">
+            <div class="field"><label>ประจำเดือน / รอบ</label><input type="month" data-lbl="รอบเดือน" class="qms-df"></div>
+            <div class="field"><label>แผนก</label><input type="text" data-lbl="แผนก" class="qms-df" placeholder="เช่น ฝ่ายผลิต / QC"></div>
+          </div>
+          <div class="field"><label>แผนแก้ไข (กรณีไม่ถึงเป้า)</label><textarea rows="2" data-lbl="แผนแก้ไข" class="qms-df"></textarea></div>`;
+
+      } else if (catName.includes('นโยบาย')) {
+        if (titleLbl) titleLbl.textContent = 'ชื่อนโยบายคุณภาพ / ฉบับที่';
+        html = `
+          <div class="pr-form-grid">
+            <div class="field"><label>Revision</label><input type="text" data-lbl="Rev." class="qms-df" value="00"></div>
+            <div class="field"><label>วันที่ประกาศใช้</label><input type="date" data-lbl="วันที่ประกาศใช้" class="qms-df"></div>
+          </div>
+          <div class="field"><label>ข้อความนโยบายคุณภาพ</label><textarea rows="4" data-lbl="ข้อความนโยบาย" class="qms-df" required></textarea></div>
+          <div class="field"><label>ลิงก์ไฟล์เอกสารที่ลงนามแล้ว (Drive PDF)</label><input type="text" data-lbl="ไฟล์แนบ" class="qms-df" placeholder="https://drive.google.com/..."></div>`;
+
+      } else if (catName.includes('ผู้ตรวจติดตาม')) {
+        if (titleLbl) titleLbl.textContent = 'ชื่อ-นามสกุล ผู้ตรวจติดตามภายใน';
+        html = `
+          <div class="pr-form-grid">
+            <div class="field"><label>แผนกต้นสังกัด</label><input type="text" data-lbl="แผนกต้นสังกัด" class="qms-df" required></div>
+            <div class="field"><label>วันที่ผ่านการอบรม</label><input type="date" data-lbl="วันที่อบรม" class="qms-df"></div>
+          </div>
+          <div class="field"><label>เลขที่ใบรับรอง / สถาบันที่อบรม</label><input type="text" data-lbl="ใบรับรอง" class="qms-df"></div>
+          <div class="field"><label>ขอบเขตที่สามารถตรวจได้</label><input type="text" data-lbl="ขอบเขตที่ตรวจได้" class="qms-df" placeholder="เช่น ฝ่ายผลิต, คลัง, QC (ยกเว้นแผนกตนเอง)"></div>`;
+
+      } else if (catName.includes('แผนการตรวจติดตาม')) {
+        if (titleLbl) titleLbl.textContent = 'รอบการตรวจ / ชื่อแผน Audit';
+        html = `
+          <div class="pr-form-grid">
+            <div class="field"><label>วันที่เข้าตรวจ</label><input type="date" data-lbl="วันที่ตรวจ" class="qms-df" required></div>
+            <div class="field"><label>แผนก / กระบวนการที่ตรวจ</label><input type="text" data-lbl="แผนกที่ตรวจ" class="qms-df" required></div>
+          </div>
+          <div class="pr-form-grid">
+            <div class="field"><label>ข้อกำหนด ISO ที่ตรวจ</label><input type="text" data-lbl="ข้อกำหนดที่ตรวจ" class="qms-df" placeholder="เช่น 7.1.5, 8.5"></div>
+            <div class="field"><label>ผู้ตรวจ (Auditor)</label><input type="text" data-lbl="ผู้ตรวจ" class="qms-df"></div>
+          </div>
+          <div class="field"><label>หมายเหตุ</label><textarea rows="2" data-lbl="หมายเหตุ" class="qms-df"></textarea></div>`;
+
+      } else if (catName.includes('คำถามการตรวจติดตาม')) {
+        if (titleLbl) titleLbl.textContent = 'หัวข้อคำถามการตรวจติดตาม';
+        html = `
+          <div class="pr-form-grid">
+            <div class="field"><label>แผนก / กระบวนการ</label><input type="text" data-lbl="แผนก" class="qms-df"></div>
+            <div class="field">
+              <label>ผลการตรวจ</label>
+              <select data-lbl="ผลการตรวจ" class="qms-df">
+                <option value="รอตรวจ">รอตรวจ</option>
+                <option value="สอดคล้อง (C)">สอดคล้อง (C)</option>
+                <option value="ไม่สอดคล้อง (NC)">ไม่สอดคล้อง (NC)</option>
+                <option value="ข้อสังเกต (OFI)">ข้อสังเกต (OFI)</option>
+              </select>
+            </div>
+          </div>
+          <div class="field"><label>คำถามที่ใช้ตรวจ</label><textarea rows="2" data-lbl="คำถาม" class="qms-df" required></textarea></div>
+          <div class="field"><label>หลักฐานที่ตรวจพบ (Evidence)</label><textarea rows="2" data-lbl="หลักฐาน" class="qms-df"></textarea></div>`;
+
+      } else if (catName.includes('ติดตามผลการประชุม') || catName.includes('แผนการดำเนินงาน')) {
+        if (titleLbl) titleLbl.textContent = 'หัวข้อกิจกรรม / มติที่ต้องติดตาม';
+        html = `
+          <div class="pr-form-grid">
+            <div class="field"><label>กำหนดเสร็จ (Due Date)</label><input type="date" data-lbl="กำหนดเสร็จ" class="qms-df"></div>
+            <div class="field"><label>อ้างอิงครั้งที่ประชุม / แผน</label><input type="text" data-lbl="อ้างอิง" class="qms-df" placeholder="เช่น MR 1/2026"></div>
+          </div>
+          <div class="field"><label>รายละเอียดการดำเนินการ / หลักฐานปิดงาน</label><textarea rows="3" data-lbl="รายละเอียด" class="qms-df" required></textarea></div>`;
+
+      } else if (catName.includes('การประชุมทบทวน')) {
+        if (titleLbl) titleLbl.textContent = 'ครั้งที่ประชุมทบทวนฝ่ายบริหาร (เช่น ครั้งที่ 1/2026)';
+        html = `
+          <div class="field"><label>วันที่ประชุม</label><input type="date" data-lbl="วันที่ประชุม" class="qms-df" required></div>
+          <div class="field"><label>การเปลี่ยนแปลงปัจจัยภายนอก/ภายใน</label><textarea rows="2" data-lbl="ปัจจัยเปลี่ยนแปลง" class="qms-df"></textarea></div>
+          <div class="field"><label>ความเพียงพอของทรัพยากร</label><textarea rows="2" data-lbl="ทรัพยากร" class="qms-df"></textarea></div>
+          <div class="field"><label>มติและข้อสั่งการจากผู้บริหาร</label><textarea rows="3" data-lbl="มติผู้บริหาร" class="qms-df" required></textarea></div>`;
+
+      } else {
+        if (titleLbl) titleLbl.textContent = 'หัวข้อ / รายการ';
+        html = `
+          <div class="field" style="margin:0;">
+            <label>รายละเอียด / ค่าที่วัดได้ / แผนควบคุม</label>
+            <textarea name="RawDetail" rows="4" required></textarea>
+          </div>`;
+      }
+
+      box.innerHTML = html;
     }
 
     function submitQMSV2(e, recordId) {
       e.preventDefault();
-      const data = Object.fromEntries(new FormData(e.target));
+      const fd = new FormData(e.target);
+      const data = {
+        Category: fd.get('Category'),
+        Clause: fd.get('Clause'),
+        Title: fd.get('Title'),
+        Status: fd.get('Status'),
+        Owner: fd.get('Owner')
+      };
+
+      // รวมค่าจากทุกช่อง Dynamic Form (data-lbl) เข้าเป็นข้อความ Detail ที่อ่านง่าย
+      const rawDetail = fd.get('RawDetail');
+      if (rawDetail !== null) {
+        data.Detail = rawDetail;
+      } else {
+        const lines = Array.from(e.target.querySelectorAll('.qms-df'))
+          .map(el => {
+            const val = (el.value || '').trim();
+            return val ? `${el.dataset.lbl}: ${val}` : '';
+          })
+          .filter(Boolean);
+        data.Detail = lines.join('\n');
+      }
+
       closeModal(); showLoader(true);
       if (recordId) {
         data.RecordID = recordId;
