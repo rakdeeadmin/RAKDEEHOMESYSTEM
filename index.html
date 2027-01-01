@@ -11820,11 +11820,7 @@ function submitAddCalLog(e) {
         html += renderInternalAuditCard(allQms);
       } else if (curTab === 'ความไม่สอดคล้อง (External Audit)') {
         html += renderExternalAuditCard(allQms);
-        html += `<div class="glass-card item-card" style="text-align:center;padding:30px;">
-          <div class="item-title">การตรวจติดตามภายใน (4 ส่วน)</div>
-          <div class="item-sub" style="margin-top:6px;">พร้อมลุยในชุดที่ 2 ต่อจากนี้ครับ (แผน → ชุดคำถาม → ตรวจจริง → ติดตามผล/5Why/CPAR)</div>
-          </div>`;
-       } else if (curTab === 'การประชุมทบทวนโดยฝ่ายบริหารคุณภาพ') {
+      } else if (curTab === 'การประชุมทบทวนโดยฝ่ายบริหารคุณภาพ') {
         html += renderISOMRCard(allQms);
       } else {
         // หมวดอื่น ๆ (นัดหมายการประชุม / MR / External Audit / Customer Req.)
@@ -13288,6 +13284,205 @@ function openMRModal() {
       } else {
         saveMRRecord('');
       }
+    }
+
+    // ===== สรุปวาระการประชุมทบทวนฝ่ายบริหาร (ดึงข้อมูลจริงจากเว็บอัตโนมัติ) =====
+    function renderMRAutoSummaryHtml() {
+      const qms = state.qmsRecords || [];
+      const mrFollowOpen = qms.filter(r => r.Category === 'การติดตามผลการประชุมทบทวนโดยฝ่ายบริหารคุณภาพ' && !['ปิดแล้ว','เสร็จสิ้น','สมบูรณ์'].includes(r.Status)).length;
+      const ncrList = qms.filter(r => r.Category === 'IA_CPAR' || r.Category === 'ความไม่สอดคล้อง (External Audit)');
+      const ncrOpen = ncrList.filter(r => !['ปิดแล้ว','ปิดประเด็นแล้ว','เสร็จสิ้น','สมบูรณ์','ผ่าน'].includes(r.Status)).length;
+      const riskList = qms.filter(r => r.Category === 'การประเมินความเสี่ยง');
+      const kpiList = qms.filter(r => r.Category === 'วัตถุประสงค์คุณภาพและติดตามผล (KPI)');
+
+      const qcTotal = (state.qcLogs || []).length;
+      const qcFail = (state.qcLogs || []).filter(l => l.OverallResult !== 'ผ่าน').length;
+      const instDue = (state.instruments || []).filter(i => ['soon','overdue'].includes(getInstrumentStatus(i).key)).length;
+      const prodGood = (state.prodReports || []).filter(r => !r.Stage || r.Stage === 'PART').reduce((s, r) => s + Number(r.GoodQty || 0), 0);
+      const ordActive = (state.orders || []).filter(o => o.Status !== 'เสร็จสิ้น' && o.Status !== 'ยกเลิก').length;
+
+      return `
+        <div class="glass-card item-card" style="margin-bottom:16px;border-color:rgba(37,99,235,0.28);background:rgba(255,255,255,0.82);">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:6px;">
+            <b style="font-size:14px;color:var(--blue);">ข้อมูลวาระประชุมอัตโนมัติ (ดึงจากระบบ SmartOpsRH)</b>
+            <span class="badge doing">ISO 9001 ข้อ 9.3</span>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;font-size:12px;">
+            <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:8px 10px;">
+              <div style="color:var(--muted);">1. งานค้างประชุมครั้งก่อน</div>
+              <b style="font-size:15px;color:${mrFollowOpen>0?'var(--amber)':'var(--green)'};">${mrFollowOpen} รายการ</b>
+            </div>
+            <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:8px 10px;">
+              <div style="color:var(--muted);">2. คำสั่งซื้อกำลังดำเนินการ</div>
+              <b style="font-size:15px;color:var(--blue);">${ordActive} ออเดอร์</b>
+            </div>
+            <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:8px 10px;">
+              <div style="color:var(--muted);">3. ยอดผลิตงานดีสะสม (OK)</div>
+              <b style="font-size:15px;color:var(--green);">${prodGood.toLocaleString()} ชิ้น</b>
+            </div>
+            <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:8px 10px;">
+              <div style="color:var(--muted);">4. ผล QC ไม่ผ่าน / ทั้งหมด</div>
+              <b style="font-size:15px;color:${qcFail>0?'var(--red)':'var(--green)'};">${qcFail} / ${qcTotal}</b>
+            </div>
+            <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:8px 10px;">
+              <div style="color:var(--muted);">5. NCR / CPAR เปิดอยู่</div>
+              <b style="font-size:15px;color:${ncrOpen>0?'var(--red)':'var(--green)'};">${ncrOpen} / ${ncrList.length}</b>
+            </div>
+            <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:8px 10px;">
+              <div style="color:var(--muted);">6. สอบเทียบใกล้ครบ/เลยกำหนด</div>
+              <b style="font-size:15px;color:${instDue>0?'var(--amber)':'var(--green)'};">${instDue} เครื่อง</b>
+            </div>
+            <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:8px 10px;">
+              <div style="color:var(--muted);">7. ความเสี่ยง / KPI ที่บันทึก</div>
+              <b style="font-size:15px;">${riskList.length} / ${kpiList.length} รายการ</b>
+            </div>
+          </div>
+        </div>`;
+    }
+
+    function addMRAgendaRow(defaultVal = '', autoSync = true) {
+      const box = document.getElementById('mrAgendaBox');
+      if (!box) return;
+      const row = document.createElement('div');
+      row.className = 'mr-agenda-row';
+      row.style.cssText = 'display:flex;gap:6px;align-items:center;';
+      row.innerHTML = `
+        <input type="text" class="mr-agenda-input" value="${String(defaultVal).replace(/"/g, '&quot;')}"
+               placeholder="ระบุวาระการประชุม..." style="flex:1;padding:7px 10px;font-size:12.5px;"
+               onblur="syncMRAgendaToNotes()">
+        <button type="button" class="btn btn-sm" style="color:var(--red);padding:2px 8px;"
+                onclick="this.parentElement.remove();syncMRAgendaToNotes();">✕</button>`;
+      box.appendChild(row);
+      if (autoSync) syncMRAgendaToNotes();
+    }
+
+    function syncMRAgendaToNotes() {
+      const notesBox = document.getElementById('mrNotesBox');
+      if (!notesBox) return;
+
+      const oldNotes = {};
+      notesBox.querySelectorAll('.mr-note-item').forEach(el => {
+        oldNotes[el.dataset.topic] = el.querySelector('.mr-note-detail')?.value || '';
+      });
+
+      const topics = Array.from(document.querySelectorAll('#mrAgendaBox .mr-agenda-input'))
+        .map(el => el.value.trim())
+        .filter(Boolean);
+
+      if (topics.length === 0) {
+        notesBox.innerHTML = '<div class="item-sub" style="text-align:center;">กรุณาเพิ่มวาระการประชุมในส่วนที่ 1 ครับ</div>';
+        return;
+      }
+
+      notesBox.innerHTML = topics.map((t, i) => `
+        <div class="mr-note-item" data-topic="${t.replace(/"/g, '&quot;')}"
+             style="background:#fff;border:1px solid rgba(0,0,0,0.08);border-radius:12px;padding:8px 10px;">
+          <div style="font-size:12.5px;font-weight:700;color:var(--blue);margin-bottom:4px;">วาระที่ ${i + 1}: ${t}</div>
+          <textarea class="mr-note-detail" rows="2" placeholder="กรอกรายละเอียด / มติสำหรับวาระที่ ${i + 1}..."
+                    style="width:100%;padding:6px 10px;font-size:12.5px;">${oldNotes[t] || ''}</textarea>
+        </div>`).join('');
+    }
+
+    function printMRPDF(recordId) {
+      const r = (state.qmsRecords || []).find(x => String(x.RecordID) === String(recordId));
+      if (!r) return;
+      const j = parseQmsJson_(r.Detail) || {};
+      const agendaItems = Array.isArray(j.agendaItems) ? j.agendaItems : [];
+      const actions = Array.isArray(j.actions) ? j.actions : [];
+
+      const notesRows = agendaItems.length > 0
+        ? agendaItems.map((it, i) => `
+            <tr>
+              <td style="text-align:center;width:42px;">${i + 1}</td>
+              <td style="width:220px;"><b>${it.topic}</b></td>
+              <td style="white-space:pre-line;">${it.detail || '-'}</td>
+            </tr>`).join('')
+        : `<tr><td colspan="3" style="white-space:pre-line;">${j.summary || j.agenda || '-'}</td></tr>`;
+
+      const actRows = actions.length === 0
+        ? '<tr><td colspan="4" style="text-align:center;color:#64748b;">ไม่มีรายการติดตาม</td></tr>'
+        : actions.map((a, i) => `
+            <tr>
+              <td style="text-align:center;">${i + 1}</td>
+              <td>${a.topic || '-'}</td>
+              <td style="text-align:center;">${a.owner || '-'}</td>
+              <td style="text-align:center;">${a.dueDate || '-'}</td>
+            </tr>`).join('');
+
+      const win = window.open('', '_blank', 'width=900,height=980');
+      if (!win) { alert('กรุณาอนุญาต Pop-up เพื่อพิมพ์รายงาน PDF ครับ'); return; }
+      win.document.open();
+      win.document.write(`<!DOCTYPE html><html lang="th"><head><meta charset="UTF-8">
+        <title>รายงานการประชุมทบทวนฝ่ายบริหาร - ${r.Title}</title>
+        <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;600;700&display=swap" rel="stylesheet">
+        <style>
+          @page { size: A4 portrait; margin: 12mm; }
+          * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+          body { font-family: 'Noto Sans Thai', sans-serif; color: #0f172a; margin: 0; padding: 18px; background: #f3f4f6; }
+          .page { background: #fff; padding: 18px 20px; border-radius: 8px; }
+          h1 { font-size: 18px; margin: 0 0 2px; color: #0f2a4a; }
+          .sub { font-size: 11px; color: #475569; margin-bottom: 12px; border-bottom: 2px solid #0f2a4a; padding-bottom: 8px; }
+          .box { border: 1px solid #cbd5e1; border-radius: 6px; padding: 10px 12px; margin-bottom: 12px; font-size: 12px; line-height: 1.7; }
+          .box-title { font-weight: 700; color: #0f2a4a; margin-bottom: 6px; font-size: 12.5px; }
+          table { width: 100%; border-collapse: collapse; font-size: 11.5px; margin-top: 4px; }
+          th { background: #0f2a4a; color: #fff; padding: 6px; border: 1px solid #0f2a4a; }
+          td { border: 1px solid #cbd5e1; padding: 6px 8px; vertical-align: top; }
+          .sig { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 28px; text-align: center; font-size: 12px; }
+          .line { border-bottom: 1px dashed #64748b; height: 42px; margin: 0 24px 6px; }
+          .no-print { text-align: center; margin-bottom: 12px; }
+          @media print { body { background: #fff; padding: 0; } .page { padding: 0; } .no-print { display: none; } }
+        </style></head><body>
+          <div class="no-print"><button onclick="window.print()" style="padding:8px 22px;border-radius:999px;background:#0f2a4a;color:#fff;border:none;cursor:pointer;">สั่งพิมพ์ / บันทึกเป็น PDF (A4)</button></div>
+          <div class="page">
+            <h1>รายงานการประชุมทบทวนโดยฝ่ายบริหาร (Management Review)</h1>
+            <div class="sub">RAKDEE HOME MANAGEMENT SYSTEM (SmartOpsRH) · ISO 9001:2015 ข้อ 9.3</div>
+
+            <div class="box">
+              <div class="box-title">1. ข้อมูลนัดหมายการประชุม</div>
+              <b>หัวข้อ / ครั้งที่:</b> ${r.Title || '-'}<br>
+              <b>วันที่:</b> ${j.date || r.UpdatedAt || '-'} &nbsp;|&nbsp; <b>เวลา:</b> ${j.time || '-'} &nbsp;|&nbsp; <b>สถานที่:</b> ${j.location || '-'}<br>
+              <b>ประธานในที่ประชุม:</b> ${j.chair || '-'} &nbsp;|&nbsp; <b>ผู้จดบันทึก:</b> ${j.noteTaker || '-'}<br>
+              <b>ผู้เข้าร่วมประชุม:</b> ${j.attendees || '-'}
+            </div>
+
+            <div class="box">
+              <div class="box-title">2. บันทึกการประชุม (แยกตามวาระ)</div>
+              <table>
+                <thead>
+                  <tr>
+                    <th style="width:42px;">ข้อ</th>
+                    <th style="width:220px;">วาระการประชุม</th>
+                    <th>รายละเอียด / มติที่ประชุม</th>
+                  </tr>
+                </thead>
+                <tbody>${notesRows}</tbody>
+              </table>
+            </div>
+
+            <div class="box">
+              <div class="box-title">3. สิ่งที่ต้องติดตาม (Action Items)</div>
+              <table>
+                <thead>
+                  <tr>
+                    <th style="width:40px;">No.</th>
+                    <th>หัวข้อที่ต้องติดตาม</th>
+                    <th style="width:140px;">ผู้รับผิดชอบ</th>
+                    <th style="width:100px;">กำหนดเสร็จ</th>
+                  </tr>
+                </thead>
+                <tbody>${actRows}</tbody>
+              </table>
+            </div>
+
+            ${j.attachUrl ? `<div class="box"><div class="box-title">ไฟล์แนบ / เอกสารประกอบ</div><a href="${j.attachUrl}" target="_blank">${j.attachUrl}</a></div>` : ''}
+
+            <div class="sig">
+              <div><div class="line"></div><b>${j.noteTaker || '................................'}</b><br>ผู้จดบันทึกรายงาน</div>
+              <div><div class="line"></div><b>${j.chair || '................................'}</b><br>ประธานในที่ประชุม / ผู้อนุมัติ</div>
+            </div>
+          </div>
+        </body></html>`);
+      win.document.close();
     }
     initNav();
     refreshData();
