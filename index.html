@@ -696,6 +696,46 @@
       color: #0f2a4a;
       min-height: 22px;
     }
+    /* ===== ปรับสไตล์ฟอร์มสร้างชุดคำถามการตรวจติดตามให้เข้าธีม ===== */
+.ia-group-card {
+  background: rgba(255, 255, 255, 0.55) !important;
+  border: 1px solid rgba(255, 255, 255, 0.85) !important;
+  border-radius: 18px !important;
+  padding: 12px !important;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05);
+}
+
+.ia-group-heading,
+.ia-q-input {
+  width: 100%;
+  padding: 10px 14px !important;
+  border-radius: 14px !important;
+  border: 1px solid rgba(0, 0, 0, 0.08) !important;
+  background: rgba(255, 255, 255, 0.92) !important;
+  font-family: inherit;
+  font-size: 13.5px !important;
+  color: var(--text);
+  outline: none;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.ia-group-heading:focus,
+.ia-q-input:focus {
+  border-color: var(--blue) !important;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+
+.ia-group-heading {
+  font-weight: 600;
+}
+
+/* ปุ่ม + เพิ่มหัวข้อ / ข้อกำหนด */
+.ia-add-group-btn {
+  border: 1.5px dashed rgba(37, 99, 235, 0.4) !important;
+  background: rgba(37, 99, 235, 0.05) !important;
+  color: var(--blue) !important;
+}
+    
   </style>
   <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
 </head>
