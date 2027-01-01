@@ -13095,7 +13095,7 @@ function openCPARActionModal(recordId) {
             }).join('')}`;
     }
 
- function openMRModal() {
+function openMRModal() {
       const today = new Date().toISOString().slice(0, 10);
       const defaultAgendas = [
         'ติดตามมติจากการประชุมครั้งก่อน',
@@ -13132,16 +13132,20 @@ function openCPARActionModal(recordId) {
             </div>
           </div>
 
-          <!-- 2. บันทึกการประชุม (แตกตามวาระจากส่วนที่ 1 อัตโนมัติ) -->
+          <!-- 2. บันทึกการประชุม (แตกตามวาระ + แนบไฟล์/รูปภาพ) -->
           <div class="pr-form-sec">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
               <div class="pr-form-sec-title" style="margin:0;">2. บันทึกการประชุม (ตามวาระ)</div>
               <button type="button" class="btn btn-sm" style="padding:3px 10px;font-size:11px;" onclick="syncMRAgendaToNotes()">อัปเดตตามวาระ</button>
             </div>
-            <div id="mrNotesBox" style="display:grid;gap:8px;"></div>
+            <div id="mrNotesBox" style="display:grid;gap:8px;margin-bottom:10px;"></div>
+            <div class="field" style="margin-bottom:0;">
+              <label>แนบเอกสารประกอบ / รูปภาพการประชุม (PDF หรือรูปภาพ, ไม่เกิน 5MB)</label>
+              <input type="file" id="mrAttachFile" accept="application/pdf,image/*">
+            </div>
           </div>
 
-          <!-- 3. สิ่งที่ต้องติดตาม (แบบเดิม) -->
+          <!-- 3. สิ่งที่ต้องติดตาม (Action Items) -->
           <div class="pr-form-sec">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
               <div class="pr-form-sec-title" style="margin:0;">3. สิ่งที่ต้องติดตาม (Action Items)</div>
@@ -13160,51 +13164,26 @@ function openCPARActionModal(recordId) {
       addMRActionRow();
     }
 
-    function addMRAgendaRow(defaultVal = '', autoSync = true) {
-      const box = document.getElementById('mrAgendaBox');
+    // ฟังก์ชันเพิ่มแถว "สิ่งที่ต้องติดตาม"
+    function addMRActionRow() {
+      const box = document.getElementById('mrActionsBox');
       if (!box) return;
-      const row = document.createElement('div');
-      row.className = 'mr-agenda-row';
-      row.style.cssText = 'display:flex;gap:6px;align-items:center;';
-      row.innerHTML = `
-        <input type="text" class="mr-agenda-input" value="${String(defaultVal).replace(/"/g, '&quot;')}"
-               placeholder="ระบุวาระการประชุม..." style="flex:1;padding:7px 10px;font-size:12.5px;"
-               onblur="syncMRAgendaToNotes()">
-        <button type="button" class="btn btn-sm" style="color:var(--red);padding:2px 8px;"
-                onclick="this.parentElement.remove();syncMRAgendaToNotes();">✕</button>`;
-      box.appendChild(row);
-      if (autoSync) syncMRAgendaToNotes();
+      const div = document.createElement('div');
+      div.className = 'mr-action-row';
+      div.style.cssText = 'background:#fff;border:1px solid rgba(0,0,0,0.08);border-radius:12px;padding:8px;display:grid;gap:6px;';
+      div.innerHTML = `
+        <div style="display:flex;gap:6px;align-items:center;">
+          <input type="text" class="mr-act-topic" placeholder="หัวข้อที่ต้องติดตาม..." style="flex:1;padding:6px 10px;font-size:12.5px;">
+          <button type="button" class="btn btn-sm" style="color:var(--red);padding:2px 8px;" onclick="this.closest('.mr-action-row').remove()">✕</button>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+          <input type="text" class="mr-act-owner" placeholder="ผู้รับผิดชอบ" style="padding:6px 10px;font-size:12px;">
+          <input type="date" class="mr-act-due" style="padding:6px 10px;font-size:12px;">
+        </div>`;
+      box.appendChild(div);
     }
 
-    // ดึงวาระจากส่วนที่ 1 มาสร้างช่องกรอกรายละเอียดเป็นข้อ ๆ ในส่วนที่ 2 (คงข้อความเดิมที่พิมพ์ไว้ไม่ให้หาย)
-    function syncMRAgendaToNotes() {
-      const notesBox = document.getElementById('mrNotesBox');
-      if (!notesBox) return;
-
-      const oldNotes = {};
-      notesBox.querySelectorAll('.mr-note-item').forEach(el => {
-        oldNotes[el.dataset.topic] = el.querySelector('.mr-note-detail')?.value || '';
-      });
-
-      const topics = Array.from(document.querySelectorAll('#mrAgendaBox .mr-agenda-input'))
-        .map(el => el.value.trim())
-        .filter(Boolean);
-
-      if (topics.length === 0) {
-        notesBox.innerHTML = '<div class="item-sub" style="text-align:center;">กรุณาเพิ่มวาระการประชุมในส่วนที่ 1 ครับ</div>';
-        return;
-      }
-
-      notesBox.innerHTML = topics.map((t, i) => `
-        <div class="mr-note-item" data-topic="${t.replace(/"/g, '&quot;')}"
-             style="background:#fff;border:1px solid rgba(0,0,0,0.08);border-radius:12px;padding:8px 10px;">
-          <div style="font-size:12.5px;font-weight:700;color:var(--blue);margin-bottom:4px;">วาระที่ ${i + 1}: ${t}</div>
-          <textarea class="mr-note-detail" rows="2" placeholder="กรอกรายละเอียด / มติสำหรับวาระที่ ${i + 1}..."
-                    style="width:100%;padding:6px 10px;font-size:12.5px;">${oldNotes[t] || ''}</textarea>
-        </div>`).join('');
-    }
-
-    function submitMRModal(e) {
+    async function submitMRModal(e) {
       e.preventDefault();
       const fd = new FormData(e.target);
 
@@ -13220,147 +13199,95 @@ function openCPARActionModal(recordId) {
       })).filter(a => a.topic);
 
       const title = fd.get('title');
-      const detail = JSON.stringify({
-        date: fd.get('date'),
-        time: fd.get('time'),
-        location: fd.get('location'),
-        chair: fd.get('chair'),
-        noteTaker: fd.get('noteTaker'),
-        attendees: fd.get('attendees'),
-        agendaItems,
-        actions
-      });
+      const fileInput = document.getElementById('mrAttachFile');
+      const file = fileInput && fileInput.files ? fileInput.files[0] : null;
+
+      if (file && file.size > 5 * 1024 * 1024) {
+        alert('ไฟล์แนบต้องมีขนาดไม่เกิน 5MB ครับ');
+        return;
+      }
+
+      const saveMRRecord = (attachUrl) => {
+        const detail = JSON.stringify({
+          date: fd.get('date'),
+          time: fd.get('time'),
+          location: fd.get('location'),
+          chair: fd.get('chair'),
+          noteTaker: fd.get('noteTaker'),
+          attendees: fd.get('attendees'),
+          agendaItems,
+          actions,
+          attachUrl: attachUrl || ''
+        });
+
+        google.script.run.withSuccessHandler(() => {
+          if (actions.length === 0) { refreshData(); return; }
+          let done = 0;
+          actions.forEach(a => {
+            google.script.run.withSuccessHandler(() => {
+              done++;
+              if (done >= actions.length) refreshData();
+            }).addQMSRecord({
+              Category: 'การติดตามผลการประชุมทบทวนโดยฝ่ายบริหารคุณภาพ',
+              Clause: '9.3',
+              Title: a.topic,
+              Detail: `อ้างอิง: ${title}\nกำหนดเสร็จ: ${a.dueDate || '-'}`,
+              Status: 'รอดำเนินการ',
+              Owner: a.owner || '-'
+            });
+          });
+        }).withFailureHandler(err => {
+          showLoader(false);
+          alert('บันทึกไม่สำเร็จ: ' + err.message);
+        }).addQMSRecord({
+          Category: 'การประชุมทบทวนโดยฝ่ายบริหารคุณภาพ',
+          Clause: '9.3',
+          Title: title,
+          Detail: detail,
+          Status: 'เสร็จสิ้น',
+          Owner: fd.get('chair')
+        });
+      };
 
       closeModal();
-      showLoader(true);
+      showLoader(true, file ? 'กำลังอัปโหลดไฟล์แนบการประชุม....' : 'กำลังบันทึกการประชุม....');
 
-      google.script.run.withSuccessHandler(() => {
-        if (actions.length === 0) { refreshData(); return; }
-        let done = 0;
-        actions.forEach(a => {
-          google.script.run.withSuccessHandler(() => {
-            done++;
-            if (done >= actions.length) refreshData();
-          }).addQMSRecord({
-            Category: 'การติดตามผลการประชุมทบทวนโดยฝ่ายบริหารคุณภาพ',
-            Clause: '9.3',
-            Title: a.topic,
-            Detail: `อ้างอิง: ${title}\nกำหนดเสร็จ: ${a.dueDate || '-'}`,
-            Status: 'รอดำเนินการ',
-            Owner: a.owner || '-'
-          });
-        });
-      }).withFailureHandler(err => {
-        showLoader(false);
-        alert('บันทึกไม่สำเร็จ: ' + err.message);
-      }).addQMSRecord({
-        Category: 'การประชุมทบทวนโดยฝ่ายบริหารคุณภาพ',
-        Clause: '9.3',
-        Title: title,
-        Detail: detail,
-        Status: 'เสร็จสิ้น',
-        Owner: fd.get('chair')
-      });
-    }
-
-    function printMRPDF(recordId) {
-      const r = (state.qmsRecords || []).find(x => String(x.RecordID) === String(recordId));
-      if (!r) return;
-      const j = parseQmsJson_(r.Detail) || {};
-      const agendaItems = Array.isArray(j.agendaItems) ? j.agendaItems : [];
-      const actions = Array.isArray(j.actions) ? j.actions : [];
-
-      const notesRows = agendaItems.length > 0
-        ? agendaItems.map((it, i) => `
-            <tr>
-              <td style="text-align:center;width:42px;">${i + 1}</td>
-              <td style="width:220px;"><b>${it.topic}</b></td>
-              <td style="white-space:pre-line;">${it.detail || '-'}</td>
-            </tr>`).join('')
-        : `<tr><td colspan="3" style="white-space:pre-line;">${j.summary || j.agenda || '-'}</td></tr>`;
-
-      const actRows = actions.length === 0
-        ? '<tr><td colspan="4" style="text-align:center;color:#64748b;">ไม่มีรายการติดตาม</td></tr>'
-        : actions.map((a, i) => `
-            <tr>
-              <td style="text-align:center;">${i + 1}</td>
-              <td>${a.topic || '-'}</td>
-              <td style="text-align:center;">${a.owner || '-'}</td>
-              <td style="text-align:center;">${a.dueDate || '-'}</td>
-            </tr>`).join('');
-
-      const win = window.open('', '_blank', 'width=900,height=980');
-      if (!win) { alert('กรุณาอนุญาต Pop-up เพื่อพิมพ์รายงาน PDF ครับ'); return; }
-      win.document.open();
-      win.document.write(`<!DOCTYPE html><html lang="th"><head><meta charset="UTF-8">
-        <title>รายงานการประชุมทบทวนฝ่ายบริหาร - ${r.Title}</title>
-        <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;600;700&display=swap" rel="stylesheet">
-        <style>
-          @page { size: A4 portrait; margin: 12mm; }
-          * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
-          body { font-family: 'Noto Sans Thai', sans-serif; color: #0f172a; margin: 0; padding: 18px; background: #f3f4f6; }
-          .page { background: #fff; padding: 18px 20px; border-radius: 8px; }
-          h1 { font-size: 18px; margin: 0 0 2px; color: #0f2a4a; }
-          .sub { font-size: 11px; color: #475569; margin-bottom: 12px; border-bottom: 2px solid #0f2a4a; padding-bottom: 8px; }
-          .box { border: 1px solid #cbd5e1; border-radius: 6px; padding: 10px 12px; margin-bottom: 12px; font-size: 12px; line-height: 1.7; }
-          .box-title { font-weight: 700; color: #0f2a4a; margin-bottom: 6px; font-size: 12.5px; }
-          table { width: 100%; border-collapse: collapse; font-size: 11.5px; margin-top: 4px; }
-          th { background: #0f2a4a; color: #fff; padding: 6px; border: 1px solid #0f2a4a; }
-          td { border: 1px solid #cbd5e1; padding: 6px 8px; vertical-align: top; }
-          .sig { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 28px; text-align: center; font-size: 12px; }
-          .line { border-bottom: 1px dashed #64748b; height: 42px; margin: 0 24px 6px; }
-          .no-print { text-align: center; margin-bottom: 12px; }
-          @media print { body { background: #fff; padding: 0; } .page { padding: 0; } .no-print { display: none; } }
-        </style></head><body>
-          <div class="no-print"><button onclick="window.print()" style="padding:8px 22px;border-radius:999px;background:#0f2a4a;color:#fff;border:none;cursor:pointer;">สั่งพิมพ์ / บันทึกเป็น PDF (A4)</button></div>
-          <div class="page">
-            <h1>รายงานการประชุมทบทวนโดยฝ่ายบริหาร (Management Review)</h1>
-            <div class="sub">RAKDEE HOME MANAGEMENT SYSTEM (SmartOpsRH) · ISO 9001:2015 ข้อ 9.3</div>
-
-            <div class="box">
-              <div class="box-title">1. ข้อมูลนัดหมายการประชุม</div>
-              <b>หัวข้อ / ครั้งที่:</b> ${r.Title || '-'}<br>
-              <b>วันที่:</b> ${j.date || r.UpdatedAt || '-'} &nbsp;|&nbsp; <b>เวลา:</b> ${j.time || '-'} &nbsp;|&nbsp; <b>สถานที่:</b> ${j.location || '-'}<br>
-              <b>ประธานในที่ประชุม:</b> ${j.chair || '-'} &nbsp;|&nbsp; <b>ผู้จดบันทึก:</b> ${j.noteTaker || '-'}<br>
-              <b>ผู้เข้าร่วมประชุม:</b> ${j.attendees || '-'}
-            </div>
-
-            <div class="box">
-              <div class="box-title">2. บันทึกการประชุม (แยกตามวาระ)</div>
-              <table>
-                <thead>
-                  <tr>
-                    <th style="width:42px;">ข้อ</th>
-                    <th style="width:220px;">วาระการประชุม</th>
-                    <th>รายละเอียด / มติที่ประชุม</th>
-                  </tr>
-                </thead>
-                <tbody>${notesRows}</tbody>
-              </table>
-            </div>
-
-            <div class="box">
-              <div class="box-title">3. สิ่งที่ต้องติดตาม (Action Items)</div>
-              <table>
-                <thead>
-                  <tr>
-                    <th style="width:40px;">No.</th>
-                    <th>หัวข้อที่ต้องติดตาม</th>
-                    <th style="width:140px;">ผู้รับผิดชอบ</th>
-                    <th style="width:100px;">กำหนดเสร็จ</th>
-                  </tr>
-                </thead>
-                <tbody>${actRows}</tbody>
-              </table>
-            </div>
-
-            <div class="sig">
-              <div><div class="line"></div><b>${j.noteTaker || '................................'}</b><br>ผู้จดบันทึกรายงาน</div>
-              <div><div class="line"></div><b>${j.chair || '................................'}</b><br>ประธานในที่ประชุม / ผู้อนุมัติ</div>
-            </div>
-          </div>
-        </body></html>`);
-      win.document.close();
+      if (file) {
+        const isImage = file.type && file.type.startsWith('image/');
+        if (isImage) {
+          try {
+            const compressed = await compressImageToBase64(file, 1280, 0.78);
+            google.script.run
+              .withSuccessHandler(res => saveMRRecord(res && res.fileUrl ? res.fileUrl : ''))
+              .withFailureHandler(err => { showLoader(false); alert('อัปโหลดรูปไม่สำเร็จ: ' + err.message); })
+              .uploadCPAREvidence({
+                cparNo: 'MR_' + (fd.get('date') || ''),
+                fileName: compressed.fileName,
+                mimeType: compressed.mimeType,
+                fileData: compressed.base64
+              });
+          } catch (err) {
+            showLoader(false);
+            alert('ไม่สามารถประมวลผลรูปภาพได้: ' + err.message);
+          }
+        } else {
+          const reader = new FileReader();
+          reader.onload = function(evt) {
+            google.script.run
+              .withSuccessHandler(res => saveMRRecord(res && res.fileUrl ? res.fileUrl : ''))
+              .withFailureHandler(err => { showLoader(false); alert('อัปโหลดไฟล์ PDF ไม่สำเร็จ: ' + err.message); })
+              .uploadCPAREvidence({
+                cparNo: 'MR_' + (fd.get('date') || ''),
+                fileName: file.name,
+                mimeType: file.type || 'application/pdf',
+                fileData: evt.target.result.split(',')[1]
+              });
+          };
+          reader.readAsDataURL(file);
+        }
+      } else {
+        saveMRRecord('');
+      }
     }
     initNav();
     refreshData();
