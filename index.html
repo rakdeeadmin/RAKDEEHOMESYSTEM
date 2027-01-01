@@ -12690,7 +12690,7 @@ function submitAddCalLog(e) {
             }).join('')}`;
     }
 
-    function openCPARActionModal(recordId) {
+function openCPARActionModal(recordId) {
       const r = (state.qmsRecords || []).find(x => String(x.RecordID) === String(recordId));
       if (!r) return;
       const j = parseQmsJson_(r.Detail) || {};
@@ -12704,28 +12704,93 @@ function submitAddCalLog(e) {
           <div class="field"><label>Why 4</label><input name="why4" value="${j.why4||''}"></div>
           <div class="field"><label>Why 5 (สาเหตุรากเหง้า)</label><input name="why5" value="${j.why5||''}"></div>
           <div class="field"><label>มาตรการแก้ไข / ป้องกัน</label><textarea name="action" rows="2" required>${j.action||''}</textarea></div>
-          <div class="field"><label>ลิงก์ไฟล์/รูปหลักฐานการแก้ไข (Google Drive)</label><input name="evidenceUrl" value="${j.evidenceUrl||''}" placeholder="https://drive.google.com/..." required></div>
+          <div class="field">
+            <label>แนบหลักฐานการแก้ไข (ไฟล์ PDF หรือรูปภาพ, ไม่เกิน 5MB)</label>
+            <input type="file" id="cparEvidenceFile" accept="application/pdf,image/*" ${j.evidenceUrl ? '' : 'required'}>
+            ${j.evidenceUrl ? `<div class="item-sub" style="margin-top:4px;">มีไฟล์เดิมอยู่แล้ว: <a href="${j.evidenceUrl}" target="_blank" style="color:var(--blue);font-weight:600;">เปิดดูไฟล์เดิม</a> (เลือกไฟล์ใหม่เพื่อแทนที่ได้)</div>` : ''}
+          </div>
           <button type="submit" class="btn btn-primary" style="width:100%;">ส่งขออนุมัติปิดประเด็น</button>
         </form>`);
     }
 
-    function submitCPARAction(e, recordId) {
+    async function submitCPARAction(e, recordId) {
       e.preventDefault();
       const r = (state.qmsRecords || []).find(x => String(x.RecordID) === String(recordId));
       if (!r) return;
       const fd = new FormData(e.target);
       const j = parseQmsJson_(r.Detail) || {};
-      Object.assign(j, {
-        why1: fd.get('why1'), why2: fd.get('why2'), why3: fd.get('why3'), why4: fd.get('why4'), why5: fd.get('why5'),
-        action: fd.get('action'), evidenceUrl: fd.get('evidenceUrl'), rejectNote: ''
-      });
-      closeModal(); showLoader(true);
-      google.script.run.withSuccessHandler(() => refreshData()).updateQMSRecord({
-        RecordID: recordId, Category: r.Category, Clause: r.Clause, Title: r.Title,
-        Detail: JSON.stringify(j), Status: 'รออนุมัติปิดประเด็น', Owner: r.Owner
-      });
-    }
 
+      const fileInput = document.getElementById('cparEvidenceFile');
+      const file = fileInput && fileInput.files ? fileInput.files[0] : null;
+
+      const saveRecord = (url) => {
+        Object.assign(j, {
+          why1: fd.get('why1'),
+          why2: fd.get('why2'),
+          why3: fd.get('why3'),
+          why4: fd.get('why4'),
+          why5: fd.get('why5'),
+          action: fd.get('action'),
+          evidenceUrl: url || j.evidenceUrl || '',
+          rejectNote: ''
+        });
+        google.script.run
+          .withSuccessHandler(() => refreshData())
+          .withFailureHandler(err => { showLoader(false); alert('บันทึกไม่สำเร็จ: ' + err.message); })
+          .updateQMSRecord({
+            RecordID: recordId, Category: r.Category, Clause: r.Clause, Title: r.Title,
+            Detail: JSON.stringify(j), Status: 'รออนุมัติปิดประเด็น', Owner: r.Owner
+          });
+      };
+
+      if (file) {
+        if (file.size > 5 * 1024 * 1024) {
+          alert('ไฟล์ต้องมีขนาดไม่เกิน 5MB ครับ');
+          return;
+        }
+        closeModal();
+        showLoader(true, 'กำลังอัปโหลดหลักฐานการแก้ไข....');
+
+        const isImage = file.type && file.type.startsWith('image/');
+        if (isImage) {
+          try {
+            // บีบอัดรูปอัตโนมัติด้วย helper เดิมของระบบ
+            const compressed = await compressImageToBase64(file, 1280, 0.78);
+            google.script.run
+              .withSuccessHandler(res => saveRecord(res && res.fileUrl ? res.fileUrl : ''))
+              .withFailureHandler(err => { showLoader(false); alert('อัปโหลดรูปไม่สำเร็จ: ' + err.message); })
+              .uploadCPAREvidence({
+                cparNo: j.cparNo || recordId,
+                fileName: compressed.fileName,
+                mimeType: compressed.mimeType,
+                fileData: compressed.base64
+              });
+          } catch (err) {
+            showLoader(false);
+            alert('ไม่สามารถประมวลผลรูปภาพได้: ' + err.message);
+          }
+        } else {
+          // กรณีไฟล์ PDF อัปโหลดตรง
+          const reader = new FileReader();
+          reader.onload = function(evt) {
+            google.script.run
+              .withSuccessHandler(res => saveRecord(res && res.fileUrl ? res.fileUrl : ''))
+              .withFailureHandler(err => { showLoader(false); alert('อัปโหลด PDF ไม่สำเร็จ: ' + err.message); })
+              .uploadCPAREvidence({
+                cparNo: j.cparNo || recordId,
+                fileName: file.name,
+                mimeType: file.type || 'application/pdf',
+                fileData: evt.target.result.split(',')[1]
+              });
+          };
+          reader.readAsDataURL(file);
+        }
+      } else {
+        closeModal();
+        showLoader(true);
+        saveRecord(j.evidenceUrl || '');
+      }
+    }
     function approveCPAR(recordId, isApprove) {
       const r = (state.qmsRecords || []).find(x => String(x.RecordID) === String(recordId));
       if (!r) return;
