@@ -735,7 +735,40 @@
   background: rgba(37, 99, 235, 0.05) !important;
   color: var(--blue) !important;
 }
-    
+    /* ===== ปรับสไตล์ฟอร์มบันทึกการตรวจติดตามภายในให้เข้าธีม ===== */
+.ia-find-row {
+  background: rgba(255, 255, 255, 0.72) !important;
+  border: 1px solid rgba(255, 255, 255, 0.9) !important;
+  border-radius: 16px !important;
+  padding: 12px !important;
+  gap: 8px !important;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05);
+}
+
+.ia-find-ev,
+.ia-find-grade {
+  width: 100%;
+  padding: 10px 14px !important;
+  border-radius: 14px !important;
+  border: 1px solid rgba(0, 0, 0, 0.08) !important;
+  background: rgba(255, 255, 255, 0.95) !important;
+  font-family: inherit;
+  font-size: 13.5px !important;
+  color: var(--text);
+  outline: none;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.ia-find-ev:focus,
+.ia-find-grade:focus {
+  border-color: var(--blue) !important;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+
+/* ปรับระยะช่องเลือกชุดคำถามด้านบนให้เว้นช่องพอดี */
+#iaAuditClSelect {
+  margin-bottom: 4px;
+}
   </style>
   <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
 </head>
