@@ -12528,6 +12528,7 @@ function submitAddCalLog(e) {
     }
 
     // ---------- ส่วนที่ 3: การตรวจติดตามภายใน (เลือกชุดคำถาม + ลงหลักฐาน + C/Minor/Major/Critical/Observe) ----------
+   // ---------- ส่วนที่ 3: การตรวจติดตามภายใน (เพิ่มปุ่มดูรายละเอียด + พิมพ์รายงาน PDF) ----------
     function renderIAAuditSection(audits, checklists) {
       return `
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
@@ -12538,18 +12539,143 @@ function submitAddCalLog(e) {
           ? '<div class="glass-card item-card" style="text-align:center;color:var(--muted);padding:24px;">ยังไม่มีประวัติการตรวจติดตาม กด "+ เพิ่มการตรวจติดตาม" ได้เลยครับ</div>'
           : [...audits].reverse().map(a => {
               const j = parseQmsJson_(a.Detail) || { findings: [] };
-              const ncCount = (j.findings || []).filter(f => ['Minor','Major','Critical'].includes(f.grade)).length;
+              const fList = j.findings || [];
+              const cCnt = fList.filter(f => f.grade === 'C').length;
+              const obsCnt = fList.filter(f => f.grade === 'Observe').length;
+              const ncCount = fList.filter(f => ['Minor','Major','Critical'].includes(f.grade)).length;
               return `
                 <div class="glass-card item-card">
                   <div class="item-top">
                     <div style="flex:1;">
                       <div class="item-title">${a.Title} <span class="badge ${ncCount>0?'overdue':'done'}">${ncCount>0 ? `พบ NC ${ncCount} ข้อ` : 'สอดคล้องทั้งหมด'}</span></div>
                       <div class="item-sub">วันที่ตรวจ: <b>${j.date || a.UpdatedAt}</b> · ผู้ตรวจ: <b>${a.Owner || '-'}</b> · แผนก: <b>${j.dept || '-'}</b></div>
+                      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
+                        <span class="badge done">C: ${cCnt}</span>
+                        <span class="badge soon">Observe: ${obsCnt}</span>
+                        <span class="badge ${ncCount>0?'overdue':''}">NC: ${ncCount}</span>
+                      </div>
                     </div>
-                    <button class="btn btn-sm" style="color:var(--red);padding:2px 8px;font-size:11px;" onclick="confirmDeleteQMS('${a.RecordID}')">ลบ</button>
+                    <div style="display:flex;flex-direction:column;gap:5px;align-items:flex-end;">
+                      <button class="btn btn-sm" style="font-size:11px;padding:4px 10px;" onclick="openIAAuditDetailModal('${a.RecordID}')">ดูผลตรวจ</button>
+                      <button class="btn btn-primary btn-sm" style="font-size:11px;padding:4px 10px;" onclick="printIAAuditReportPDF('${a.RecordID}')">รายงาน PDF</button>
+                      <button class="btn btn-sm" style="color:var(--red);padding:2px 8px;font-size:11px;" onclick="confirmDeleteQMS('${a.RecordID}')">ลบ</button>
+                    </div>
                   </div>
                 </div>`;
             }).join('')}`;
+    }
+
+    // ดูรายละเอียดผลการตรวจทีละข้อในหน้าเว็บ (Modal)
+    function openIAAuditDetailModal(recordId) {
+      const a = (state.qmsRecords || []).find(x => String(x.RecordID) === String(recordId));
+      if (!a) return;
+      const j = parseQmsJson_(a.Detail) || { findings: [] };
+      const gradeBadge = (g) => {
+        if (g === 'C') return 'done';
+        if (g === 'Observe') return 'soon';
+        return 'overdue';
+      };
+
+      const rowsHtml = (j.findings || []).map((f, i) => `
+        <div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:10px 12px;font-size:12.5px;">
+          <div style="font-size:11px;font-weight:700;color:var(--blue);margin-bottom:2px;">${f.heading || '-'}</div>
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+            <div style="flex:1;"><b>${i + 1}. ${f.question || '-'}</b></div>
+            <span class="badge ${gradeBadge(f.grade)}">${f.grade}</span>
+          </div>
+          <div class="item-sub" style="margin-top:4px;"><b>หลักฐานที่พบ:</b> ${f.evidence || '-'}</div>
+        </div>`).join('');
+
+      openModal(`
+        <h3 style="margin-top:0;">${a.Title}</h3>
+        <div class="item-sub" style="margin-bottom:10px;">
+          วันที่ตรวจ: <b>${j.date || a.UpdatedAt}</b> · แผนก: <b>${j.dept || '-'}</b><br>
+          ผู้ตรวจ: <b>${j.auditor || a.Owner || '-'}</b> · ผู้ถูกตรวจ: <b>${j.auditee || '-'}</b>
+        </div>
+        <div style="display:grid;gap:8px;margin-bottom:14px;">${rowsHtml || '<div class="item-sub">ไม่มีรายละเอียดข้อตรวจ</div>'}</div>
+        <button class="btn btn-primary" style="width:100%;" onclick="printIAAuditReportPDF('${a.RecordID}')">
+          <i data-lucide="printer" style="width:15px;"></i> พิมพ์รายงานผลการตรวจ (PDF A4)
+        </button>`);
+    }
+
+    // ออกรายงานผลการตรวจติดตามภายใน (PDF A4)
+    function printIAAuditReportPDF(recordId) {
+      const a = (state.qmsRecords || []).find(x => String(x.RecordID) === String(recordId));
+      if (!a) return;
+      const j = parseQmsJson_(a.Detail) || { findings: [] };
+      const fList = j.findings || [];
+      const cCnt = fList.filter(f => f.grade === 'C').length;
+      const obsCnt = fList.filter(f => f.grade === 'Observe').length;
+      const ncCnt = fList.filter(f => ['Minor','Major','Critical'].includes(f.grade)).length;
+
+      const rowsHtml = fList.map((f, i) => {
+        const color = f.grade === 'C' ? '#059669' : (f.grade === 'Observe' ? '#d97706' : '#dc2626');
+        return `<tr>
+          <td style="text-align:center;">${i + 1}</td>
+          <td>${f.heading || '-'}</td>
+          <td>${f.question || '-'}</td>
+          <td>${f.evidence || '-'}</td>
+          <td style="text-align:center;font-weight:700;color:${color};">${f.grade}</td>
+        </tr>`;
+      }).join('');
+
+      const win = window.open('', '_blank', 'width=960,height=900');
+      if (!win) { alert('กรุณาอนุญาต Pop-up เพื่อเปิดหน้ารายงาน PDF ครับ'); return; }
+      win.document.open();
+      win.document.write(`<!DOCTYPE html><html lang="th"><head><meta charset="UTF-8">
+        <title>รายงานผลการตรวจติดตามภายใน - ${j.dept || ''}</title>
+        <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;600;700&display=swap" rel="stylesheet">
+        <style>
+          @page { size: A4 portrait; margin: 12mm; }
+          * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+          body { font-family: 'Noto Sans Thai', sans-serif; color: #0f172a; margin: 0; padding: 18px; background: #f3f4f6; }
+          .page { background: #fff; padding: 18px; border-radius: 8px; }
+          h1 { font-size: 18px; margin: 0 0 4px; color: #0f2a4a; }
+          .meta { border: 1px solid #cbd5e1; border-radius: 6px; padding: 10px 12px; font-size: 12px; line-height: 1.7; background: #f8fafc; margin: 10px 0 12px; }
+          .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px; text-align: center; font-size: 12px; }
+          .kpi div { border: 1px solid #e2e8f0; border-radius: 6px; padding: 6px; }
+          table { width: 100%; border-collapse: collapse; font-size: 11px; margin-bottom: 20px; }
+          th { background: #0f2a4a; color: #fff; padding: 7px 6px; border: 1px solid #0f2a4a; }
+          td { border: 1px solid #cbd5e1; padding: 6px 8px; vertical-align: top; }
+          tr:nth-child(even) td { background: #f8fafc; }
+          .sig { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; text-align: center; font-size: 12px; margin-top: 24px; }
+          .line { border-bottom: 1px dashed #64748b; height: 42px; margin: 0 24px 6px; }
+          .no-print { text-align: center; margin-bottom: 12px; }
+          @media print { body { background: #fff; padding: 0; } .page { padding: 0; } .no-print { display: none; } }
+        </style></head><body>
+          <div class="no-print"><button onclick="window.print()" style="padding:8px 22px;border-radius:999px;background:#0f2a4a;color:#fff;border:none;cursor:pointer;">สั่งพิมพ์ / บันทึกเป็น PDF (A4)</button></div>
+          <div class="page">
+            <h1>รายงานผลการตรวจติดตามภายใน (Internal Audit Report)</h1>
+            <div style="font-size:11px;color:#475569;">RAKDEE HOME MANAGEMENT SYSTEM (SmartOpsRH)</div>
+            <div class="meta">
+              <b>แผนกที่ถูกตรวจ:</b> ${j.dept || '-'} &nbsp;|&nbsp; <b>วันที่ตรวจ:</b> ${j.date || a.UpdatedAt}<br>
+              <b>ผู้ตรวจติดตาม (Auditor):</b> ${j.auditor || a.Owner || '-'} &nbsp;|&nbsp; <b>ผู้รับการตรวจ (Auditee):</b> ${j.auditee || '-'}
+            </div>
+            <div class="kpi">
+              <div>ตรวจทั้งหมด<br><b>${fList.length} ข้อ</b></div>
+              <div style="color:#059669;">C (สอดคล้อง)<br><b>${cCnt} ข้อ</b></div>
+              <div style="color:#d97706;">Observe<br><b>${obsCnt} ข้อ</b></div>
+              <div style="color:#dc2626;">NC (ต้องแก้ไข)<br><b>${ncCnt} ข้อ</b></div>
+            </div>
+            <table>
+              <thead>
+                <tr>
+                  <th style="width:36px;">No.</th>
+                  <th style="width:140px;">หัวข้อ / ข้อกำหนด</th>
+                  <th>คำถามที่ใช้ตรวจ</th>
+                  <th>หลักฐานที่พบ (Evidence)</th>
+                  <th style="width:74px;">ผลการตรวจ</th>
+                </tr>
+              </thead>
+              <tbody>${rowsHtml}</tbody>
+            </table>
+            <div class="sig">
+              <div><div class="line"></div><b>${j.auditor || '................................'}</b><br>ผู้ตรวจติดตาม (Auditor)</div>
+              <div><div class="line"></div><b>${j.auditee || '................................'}</b><br>ผู้รับการตรวจ (Auditee)</div>
+            </div>
+          </div>
+        </body></html>`);
+      win.document.close();
     }
 
     function openIAAuditModal() {
