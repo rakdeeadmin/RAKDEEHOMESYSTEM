@@ -13060,14 +13060,14 @@ function openCPARActionModal(recordId) {
             <i data-lucide="presentation" style="width:16px;"></i> การประชุมทบทวนโดยฝ่ายบริหาร (${list.length})
           </div>
           <button class="btn btn-primary btn-sm" onclick="openMRModal()">
-            <i data-lucide="plus" style="width:14px;"></i> + บันทึกการประชุมทบทวน
+            <i data-lucide="plus" style="width:14px;"></i>บันทึกการประชุมทบทวน
           </button>
         </div>
 
         ${typeof renderMRAutoSummaryHtml === 'function' ? renderMRAutoSummaryHtml() : ''}
 
         ${list.length === 0
-          ? '<div class="glass-card item-card" style="text-align:center;color:var(--muted);padding:24px;">ยังไม่มีบันทึกการประชุมทบทวน กด "+ บันทึกการประชุมทบทวน" ด้านบนได้เลยครับ</div>'
+          ? '<div class="glass-card item-card" style="text-align:center;color:var(--muted);padding:24px;">ยังไม่มีบันทึกการประชุมทบทวน กด "บันทึกการประชุมทบทวน" ด้านบนได้เลยครับ</div>'
           : [...list].reverse().map(r => {
               const j = parseQmsJson_(r.Detail) || {};
               const actions = Array.isArray(j.actions) ? j.actions : [];
@@ -13098,7 +13098,7 @@ function openCPARActionModal(recordId) {
     function openMRModal() {
       const today = new Date().toISOString().slice(0, 10);
       openModal(`
-        <h3 style="margin-top:0;">+ บันทึกการประชุมทบทวนฝ่ายบริหาร</h3>
+        <h3 style="margin-top:0;">บันทึกการประชุมทบทวนฝ่ายบริหาร</h3>
         <form onsubmit="submitMRModal(event)">
           <!-- 1. แจ้งการประชุม -->
           <div class="pr-form-sec">
